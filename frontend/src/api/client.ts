@@ -234,6 +234,7 @@ export const testRoute = (host: string) => api.post<RouteMatch>('/rules/test', {
 
 export interface AccessSettings {
   enabled: boolean
+  manual_ip_allowlist_enabled?: boolean
   manual_ip_allowlist: { network: string; description: string }[]
   country_filter: { enabled: boolean }
   allowed_countries: string[]

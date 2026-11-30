@@ -100,7 +100,7 @@ Endpoint = vpn.example.com:51820
 2. 在 Control D 建立唯讀 token，填入 `.env` 的 `CONTROL_D_API_TOKEN`。若使用掛載的 Docker secret，將 `CONTROL_D_API_TOKEN_FILE` 設為後端容器內的檔案路徑，系統會優先讀取該檔案。若正要升級到此版本，執行 `./sni-gateway.sh update --apply`。若已在執行此版本，執行 `docker compose up -d --force-recreate --wait backend` 重新載入 token。
 3. 開啟 **Access Control → Control D**，按 **Test token and load endpoints**。選取要監控的端點，啟用定期檢查並儲存。也可以按 **Check next endpoint now** 立即檢查一個端點。
 
-Control D 目前提供唯讀診斷，因為官方 Known IPs API 未記載個別 IP 的授權狀態與活動時間。啟用來源存取控制後，閘道會依手動 IP 允許清單判斷來源是否受信任。
+Control D 目前提供唯讀診斷，因為官方 Known IPs API 未記載個別 IP 的授權狀態與活動時間。**Use manual IP allowlist** 和 **Enable source-country filtering** 可以各自關閉。若保留來源存取控制並只啟用 Control D 檢查，閘道會阻擋公開轉送。管理頁仍可使用，已儲存的允許清單也會保留。
 
 未來支援可驗證的 Control D 授權後，有效的授權可直接通過來源檢查，免填手動 IP 清單，也免比對國家。目的網域仍須符合已發布的路由規則。[Control D 來源授權規則（英文）](docs/ACCESS-CONTROL.md#source-policy-for-verified-control-d-grants)
 

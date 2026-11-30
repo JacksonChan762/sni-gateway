@@ -30,11 +30,17 @@ type ControlDSettings struct {
 }
 
 type Settings struct {
-	Enabled          bool             `json:"enabled"`
-	Manual           []ManualEntry    `json:"manual_ip_allowlist"`
-	CountryFilter    CountryFilter    `json:"country_filter"`
-	AllowedCountries []string         `json:"allowed_countries"`
-	ControlD         ControlDSettings `json:"control_d"`
+	Enabled                  bool             `json:"enabled"`
+	ManualIPAllowlistEnabled *bool            `json:"manual_ip_allowlist_enabled,omitempty"`
+	Manual                   []ManualEntry    `json:"manual_ip_allowlist"`
+	CountryFilter            CountryFilter    `json:"country_filter"`
+	AllowedCountries         []string         `json:"allowed_countries"`
+	ControlD                 ControlDSettings `json:"control_d"`
+}
+
+// Policies saved before the toggle was added already enforce their manual entries.
+func (s Settings) manualAllowlistEnabled() bool {
+	return s.ManualIPAllowlistEnabled == nil || *s.ManualIPAllowlistEnabled
 }
 
 func DefaultSettings() Settings {
@@ -76,6 +82,8 @@ func compile(settings Settings) (*policy, error) {
 	}
 	canonical := DefaultSettings()
 	canonical.Enabled = settings.Enabled
+	manualEnabled := settings.manualAllowlistEnabled()
+	canonical.ManualIPAllowlistEnabled = &manualEnabled
 	canonical.CountryFilter = settings.CountryFilter
 	p := &policy{
 		settings: canonical, exact: make(map[netip.Addr]struct{}),
@@ -195,6 +203,9 @@ func (p *policy) manualMatch(ip netip.Addr) bool {
 func (p *policy) decide(ip netip.Addr, geo countryLookup) Decision {
 	if !ip.IsValid() || ip.Zone() != "" {
 		return Decision{Reason: "invalid_ip"}
+	}
+	if !p.settings.manualAllowlistEnabled() {
+		return Decision{Reason: "manual_allowlist_disabled"}
 	}
 	ip = ip.Unmap()
 	result := Decision{}

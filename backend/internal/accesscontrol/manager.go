@@ -75,6 +75,8 @@ func (m *Manager) ControlDConfig() ControlDSettings {
 }
 
 func cloneState(state State) State {
+	manualEnabled := state.Settings.manualAllowlistEnabled()
+	state.Settings.ManualIPAllowlistEnabled = &manualEnabled
 	state.Settings.Manual = slices.Clone(state.Settings.Manual)
 	state.Settings.AllowedCountries = slices.Clone(state.Settings.AllowedCountries)
 	state.Settings.ControlD.EndpointIDs = slices.Clone(state.Settings.ControlD.EndpointIDs)
@@ -89,12 +91,16 @@ func (m *Manager) Update(ctx context.Context, expected uint64, settings Settings
 	if expected != state.Revision {
 		return State{}, ErrConflict
 	}
+	if settings.ManualIPAllowlistEnabled == nil {
+		settings.ManualIPAllowlistEnabled = state.Settings.ManualIPAllowlistEnabled
+	}
 	p, err := compile(settings)
 	if err != nil {
 		return State{}, err
 	}
-	if !state.Settings.Enabled && p.settings.Enabled && len(p.settings.Manual) == 0 {
-		return State{}, invalid("add a manual IP or CIDR before enabling enforcement")
+	hasManualEntries := p.settings.manualAllowlistEnabled() && len(p.settings.Manual) > 0
+	if !state.Settings.Enabled && p.settings.Enabled && !hasManualEntries && !p.settings.ControlD.Enabled {
+		return State{}, invalid("enable the manual allowlist with an IP or CIDR, or select a Control D endpoint and enable checks")
 	}
 	state.Settings = p.settings
 	state.Revision++

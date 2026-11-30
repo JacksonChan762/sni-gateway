@@ -87,4 +87,12 @@ func TestAccessControlRequiresJWTAndNeverReturnsCredentials(t *testing.T) {
 	if result := request("POST", "/preview", `{"ip":"::ffff:192.0.2.5"}`, true, http.StatusOK); result["allowed"] != true {
 		t.Fatalf("manual policy preview = %+v", result)
 	}
+	controlDOnly := `{"revision":2,"settings":{"enabled":true,"manual_ip_allowlist_enabled":false,"manual_ip_allowlist":[{"network":"192.0.2.5"}],"country_filter":{"enabled":false},"control_d":{"enabled":true,"endpoint_ids":["chosen"],"timeout_seconds":2,"refresh_interval_seconds":60}}}`
+	result := request("PUT", "", controlDOnly, true, http.StatusOK)
+	if settings, ok := result["settings"].(map[string]any); !ok || settings["manual_ip_allowlist_enabled"] != false {
+		t.Fatalf("allowlist toggle missing from saved policy: %+v", result)
+	}
+	if preview := request("POST", "/preview", `{"ip":"192.0.2.5"}`, true, http.StatusOK); preview["allowed"] != false {
+		t.Fatalf("Control D-only policy preview = %+v", preview)
+	}
 }

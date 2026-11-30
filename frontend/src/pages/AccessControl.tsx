@@ -74,6 +74,7 @@ function PreviewPolicy() {
   const preview = useMutation({ mutationFn: previewAccess })
   const reasons: Record<string, string> = {
     manual_allowlist: 'Matched a manual allowlist entry.',
+    manual_allowlist_disabled: 'The manual allowlist is off.',
     untrusted_ip: 'No trusted IP or CIDR matched.',
     country_denied: 'The country was unavailable or outside the allowlist.',
     setup_required: 'Public forwarding is blocked pending setup.',
@@ -242,14 +243,22 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
   }
 
   const entries = draft.manual_ip_allowlist
+  const manualEnabled = draft.manual_ip_allowlist_enabled ?? true
   const countryEnabled = draft.country_filter.enabled
-  const missingManual = !live.settings.enabled && draft.enabled && entries.length === 0
+  const hasManualEntries = manualEnabled && entries.length > 0
+  const controlDSelected = draft.control_d.enabled && draft.control_d.endpoint_ids.length > 0
+  const missingSource = !live.settings.enabled && draft.enabled && !hasManualEntries && !controlDSelected
   const updateEntry = (index: number, property: 'network' | 'description', value: string) => {
     setDraft({ ...draft, manual_ip_allowlist: entries.map((entry, i) => i === index ? { ...entry, [property]: value } : entry) })
   }
 
   return (<>
     <form onSubmit={submit} className="space-y-4">
+      {draft.enabled && !hasManualEntries && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
+        {missingSource ? 'Enable the manual allowlist with an IP or CIDR, or select a Control D endpoint and enable checks.' :
+          controlDSelected ? 'Control D provides diagnostics only. With no active manual IP entries, this policy blocks all public forwarding.' :
+            'This policy blocks all public forwarding because there are no active manual IP entries.'}
+      </p>}
       <section className="card space-y-4" aria-labelledby="source-policy">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="source-policy" className="text-base font-semibold text-white">Source policy</h2>
@@ -258,7 +267,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
             Enforce access control
           </label>
         </div>
-        <p className="text-sm text-gray-400">When enabled, the direct socket IP must match a trusted range. Country filtering adds a second requirement.</p>
+        <p className="text-sm text-gray-400">Country filtering adds a requirement for sources matched by the manual IP allowlist.</p>
         <div className="border-t border-gray-800 pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-gray-200">Manual IP allowlist</h3>
@@ -267,12 +276,13 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
               <Plus size={15} aria-hidden="true" /> Add address
             </button>
           </div>
-          {entries.length === 0 && <p className={missingManual ? 'text-sm text-amber-300' : 'text-sm text-gray-400'}>
-            {missingManual ? 'Add a trusted IP or CIDR before enabling enforcement.' : 'No manual addresses configured.'}
-          </p>}
-          {draft.enabled && live.settings.enabled && entries.length === 0 && (
-            <p className="mt-2 text-sm text-amber-300">Saving an empty allowlist will deny all public proxy traffic.</p>
-          )}
+          <label className="mb-3 flex items-center gap-2 text-sm font-medium text-gray-200">
+            <input type="checkbox" checked={manualEnabled}
+              onChange={event => setDraft({ ...draft, manual_ip_allowlist_enabled: event.target.checked })} />
+            Use manual IP allowlist
+          </label>
+          {!manualEnabled && <p className="mb-3 text-sm text-gray-400">Saved entries are kept for when the manual allowlist is turned back on.</p>}
+          {manualEnabled && entries.length === 0 && <p className="text-sm text-gray-400">No manual addresses configured.</p>}
           <div className="space-y-3">
             {entries.map((entry, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
               <label className="min-w-0"><span className="label">IP or CIDR {index + 1}</span>
@@ -295,7 +305,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
             Enable source-country filtering
           </label>
           {countryEnabled && <>
-            {draft.allowed_countries.length === 0 && <p role="status" className="text-sm text-amber-300">An empty country allowlist denies all public proxy traffic.</p>}
+            {draft.allowed_countries.length === 0 && <p role="status" className="text-sm text-amber-300">An empty country allowlist denies all traffic subject to the country filter.</p>}
             {live.geoip.state !== 'ready' && <p className="text-sm text-amber-300">Country-filtered traffic is denied until a current country database is available.</p>}
             <CountryPicker selected={draft.allowed_countries} onChange={allowed_countries => setDraft({ ...draft, allowed_countries })} />
           </>}
@@ -305,7 +315,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
       {outdated && <p role="alert" className="text-sm text-amber-300">The saved policy changed. Reload it before making another change.</p>}
       {save.error && <p role="alert" className="text-sm text-red-300">{getApiError(save.error)}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn-primary min-h-10" disabled={!dirty || outdated || missingManual || save.isPending}>
+        <button className="btn-primary min-h-10" disabled={!dirty || outdated || missingSource || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save access control'}
         </button>
         {(dirty || outdated) && <button type="button" className="btn-secondary min-h-10" onClick={reload} disabled={save.isPending}>Reload saved settings</button>}

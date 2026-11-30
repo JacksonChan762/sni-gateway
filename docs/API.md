@@ -142,13 +142,16 @@ These endpoints require an admin JWT. Responses use `Cache-Control: no-store`.
 | `POST /api/access-control/control-d/devices` | Test the configured token and return endpoint IDs and names. |
 | `POST /api/access-control/control-d/sync` | Check one eligible selected endpoint immediately, subject to the shared budget and backoff. |
 
-Pass the revision from the latest policy response. Stale writes return HTTP 409. The first enable requires a valid manual address or CIDR. Exact IPs and CIDRs are canonicalized. Duplicate entries are rejected and overlapping entries are allowed. Countries are required only for country-filtered traffic to pass. An empty country list with filtering enabled denies public traffic. Control D settings govern diagnostics only.
+Pass the revision from the latest policy response. Stale writes return HTTP 409. To enable enforcement, configure an active manual IP or CIDR or enable Control D checks with a selected endpoint. Exact IPs and CIDRs are canonicalized. Duplicate entries are rejected and overlapping entries are allowed. An empty country list denies traffic subject to the country filter. Control D settings govern diagnostics only, so enabling enforcement with Control D alone denies all public forwarding.
+
+Set `manual_ip_allowlist_enabled` to `false` to keep saved manual entries inactive. Omit the field to keep the current toggle value. Older saved policies default to using their manual entries.
 
 ```json
 {
   "revision": 1,
   "settings": {
     "enabled": true,
+    "manual_ip_allowlist_enabled": true,
     "manual_ip_allowlist": [{"network": "203.0.113.10", "description": "Home"}],
     "country_filter": {"enabled": false},
     "allowed_countries": [],

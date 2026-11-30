@@ -98,7 +98,7 @@ The gateway checks the direct source IP on HTTP and TLS before applying the publ
 2. Create a read-only token in Control D and set `CONTROL_D_API_TOKEN` in `.env`. If using a mounted Docker secret, set `CONTROL_D_API_TOKEN_FILE` to its path inside the backend container. The file takes precedence. If upgrading to this version, run `./sni-gateway.sh update --apply`. If this version is already running, apply token changes with `docker compose up -d --force-recreate --wait backend`.
 3. Open **Access Control → Control D** and click **Test token and load endpoints**. Select the endpoints to monitor, enable periodic checks, and save. Use **Check next endpoint now** to check one endpoint immediately.
 
-Control D runs in diagnostics-only mode because its Known IPs API lacks documented per-IP authorization and activity timestamps. With source enforcement enabled, the gateway uses the manual IP allowlist.
+Control D runs in diagnostics-only mode because its Known IPs API lacks documented per-IP authorization and activity timestamps. You can turn off **Use manual IP allowlist** and **Enable source-country filtering** independently. With enforcement on and only Control D checks enabled, the gateway blocks public forwarding. The admin page and saved allowlist entries remain available.
 
 Once verified Control D grants are supported, a valid grant will pass the source check without a manual IP entry or a country match. A published destination rule will still be required. [Source policy for verified Control D grants](docs/ACCESS-CONTROL.md#source-policy-for-verified-control-d-grants)
 

@@ -132,6 +132,69 @@ func TestFreshAndLegacyDefaults(t *testing.T) {
 	}
 }
 
+func TestControlDOnlyConfigurationFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	m, err := New(ctx, &testStore{}, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := DefaultSettings()
+	settings.Enabled = true
+	manualEnabled := false
+	settings.ManualIPAllowlistEnabled = &manualEnabled
+	settings.ControlD.Enabled = true
+	settings.ControlD.EndpointIDs = []string{"chosen"}
+	state, err := m.Update(ctx, m.State().Revision, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Mode() != "protected" || state.Settings.CountryFilter.Enabled {
+		t.Fatalf("unexpected Control D-only state: %+v", state)
+	}
+	preview := m.Preview(netip.MustParseAddr("192.0.2.1"))
+	if preview.Allowed || preview.Reason != "manual_allowlist_disabled" {
+		t.Fatalf("Control D diagnostics granted access: %+v", preview)
+	}
+}
+
+func TestManualAllowlistToggleRetainsEntriesAndDefaults(t *testing.T) {
+	ctx := context.Background()
+	m, err := New(ctx, &testStore{}, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := netip.MustParseAddr("192.0.2.1")
+	settings := DefaultSettings()
+	settings.Enabled = true
+	settings.Manual = []ManualEntry{{Network: ip.String()}}
+
+	state, err := m.Update(ctx, m.State().Revision, settings)
+	if err != nil || !m.Allowed(ip) {
+		t.Fatalf("legacy settings should allow the manual IP: %v", err)
+	}
+	manualEnabled := false
+	settings.ManualIPAllowlistEnabled = &manualEnabled
+	state, err = m.Update(ctx, state.Revision, settings)
+	if err != nil || m.Allowed(ip) || len(state.Settings.Manual) != 1 {
+		t.Fatalf("disabling the allowlist should retain its entries and deny their IPs: %+v, %v", state, err)
+	}
+	manualEnabled = true
+	*state.Settings.ManualIPAllowlistEnabled = true
+	if m.Allowed(ip) {
+		t.Fatal("live toggle was modified through an external pointer")
+	}
+
+	settings.ManualIPAllowlistEnabled = nil
+	state, err = m.Update(ctx, state.Revision, settings)
+	if err != nil || m.Allowed(ip) {
+		t.Fatalf("an older client re-enabled the allowlist by omitting the toggle: %+v, %v", state, err)
+	}
+	settings.ManualIPAllowlistEnabled = &manualEnabled
+	if _, err := m.Update(ctx, state.Revision, settings); err != nil || !m.Allowed(ip) {
+		t.Fatalf("re-enabled allowlist should accept the saved IP: %v", err)
+	}
+}
+
 func BenchmarkIPCheck(b *testing.B) {
 	settings := DefaultSettings()
 	settings.Enabled = true
