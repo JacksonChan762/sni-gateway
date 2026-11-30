@@ -47,7 +47,7 @@ Run from the repository checkout:
 ./sni-gateway.sh install
 ```
 
-The installer creates a private `.env` with random admin credentials when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
+The installer creates a private `.env` with random admin credentials and blank optional Control D settings when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
 
 Open `http://127.0.0.1:8080` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`. For a remote server, forward the admin port over SSH:
 
@@ -88,9 +88,17 @@ The import preserves `MTU` from `[Interface]` and `PersistentKeepalive` from `[P
 
 ## Access Control
 
-The gateway checks the direct source IP on HTTP and TLS before applying the published domain rules. Optional country filtering uses a local DB-IP Country Lite database. The Control D panel supports read-only endpoint diagnostics. Automatic grants are disabled pending documented per-IP authorization and activity timestamps. Existing deployments with published routes show an unprotected warning until enforcement is enabled.
+The gateway checks the direct source IP on HTTP and TLS before applying the published domain rules. Optional country filtering uses a local DB-IP Country Lite database. Existing deployments with published routes show an unprotected warning until enforcement is enabled.
 
 [Setup, upgrades and troubleshooting](docs/ACCESS-CONTROL.md)
+
+### Control D diagnostics
+
+1. For a new installation, run `./sni-gateway.sh install` to create the private `.env`. When upgrading, use the existing deployment's `.env`.
+2. Create a read-only token in Control D and set `CONTROL_D_API_TOKEN` in `.env`. If using a mounted Docker secret, set `CONTROL_D_API_TOKEN_FILE` to its path inside the backend container. The file takes precedence. If upgrading to this version, run `./sni-gateway.sh update --apply`. If this version is already running, apply token changes with `docker compose up -d --force-recreate --wait backend`.
+3. Open **Access Control → Control D** and click **Test token and load endpoints**. Select the endpoints to monitor, enable periodic checks, and save. Use **Check next endpoint now** to check one endpoint immediately.
+
+Control D runs in diagnostics-only mode because its Known IPs API lacks documented per-IP authorization and activity timestamps. With source enforcement enabled, the gateway uses the manual IP allowlist.
 
 ## Configuration
 
@@ -103,6 +111,8 @@ Edit `.env` before installing or applying an update:
 | `JWT_SECRET` | Randomly generated on first install |
 | `TLS_IDLE_TIMEOUT` | `5m`; closes TLS connections after no traffic in either direction |
 | `TLS_MAX_CONNECTIONS` | `2048`; maximum simultaneous TCP/TLS connections across all exits |
+| `CONTROL_D_API_TOKEN` | Optional read-only token for endpoint diagnostics |
+| `CONTROL_D_API_TOKEN_FILE` | Optional path inside the backend container to a mounted token file |
 | `EXIT_RESTART_CRON` | `@every 12h`; use `disabled` to turn off scheduled exit restarts |
 | `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`; set to `0` to disable automatic recovery after DNS changes |
 | `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |

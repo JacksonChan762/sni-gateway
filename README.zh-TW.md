@@ -47,7 +47,7 @@ Docker 會建置後端與前端。只有在主機進行本機開發時，才需�
 ./sni-gateway.sh install
 ```
 
-若尚無 `.env`，安裝程式會建立權限受限的檔案並產生隨機管理員認證資料，接著建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
+若尚無 `.env`，安裝程式會建立權限受限的檔案、產生隨機管理員認證資料，並加入可留空的 Control D 設定。接著會建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
 
 開啟 `http://127.0.0.1:8080`，使用 `.env` 中的 `ADMIN_USERNAME` 與 `ADMIN_PASSWORD` 登入。遠端主機可使用 SSH 轉送管理連接埠：
 
@@ -88,11 +88,19 @@ Endpoint = vpn.example.com:51820
 
 ## 存取控制
 
-閘道先檢查 HTTP 和 TLS 連線的直接來源 IP，再比對已發布的網域規則。可選擇使用本機 DB-IP Country Lite 資料庫篩選來源國家或地區。啟用國家篩選後，資料庫缺失、過期或查無國家都會拒絕連線。Control D 目前提供唯讀端點診斷。由於官方 API 未記載個別 IP 的授權狀態與活動時間，動態授權維持停用。
+閘道先檢查 HTTP 和 TLS 連線的直接來源 IP，再比對已發布的網域規則。可選擇使用本機 DB-IP Country Lite 資料庫篩選來源國家或地區。啟用國家篩選後，資料庫缺失、過期或查無國家都會拒絕連線。
 
 已有發布路由的部署可保留原本的轉送行為，介面會顯示未受保護的警告。請在 **Access Control** 設定信任來源並啟用強制執行。升級後請重啟使用中的 VPN 出口以載入目的位址限制。管理介面仍可透過主機的 `127.0.0.1:8080` 存取。
 
 [設定、升級與疑難排解（英文）](docs/ACCESS-CONTROL.md)
+
+### Control D 唯讀診斷
+
+1. 全新安裝先執行 `./sni-gateway.sh install`，讓安裝程式產生私人 `.env`。升級時使用部署目錄原有的 `.env`。
+2. 在 Control D 建立唯讀 token，填入 `.env` 的 `CONTROL_D_API_TOKEN`。若使用掛載的 Docker secret，將 `CONTROL_D_API_TOKEN_FILE` 設為後端容器內的檔案路徑，系統會優先讀取該檔案。若正要升級到此版本，執行 `./sni-gateway.sh update --apply`。若已在執行此版本，執行 `docker compose up -d --force-recreate --wait backend` 重新載入 token。
+3. 開啟 **Access Control → Control D**，按 **Test token and load endpoints**。選取要監控的端點，啟用定期檢查並儲存。也可以按 **Check next endpoint now** 立即檢查一個端點。
+
+Control D 目前提供唯讀診斷，因為官方 Known IPs API 未記載個別 IP 的授權狀態與活動時間。啟用來源存取控制後，閘道會依手動 IP 允許清單判斷來源是否受信任。
 
 ## 設定
 
@@ -105,6 +113,8 @@ Endpoint = vpn.example.com:51820
 | `JWT_SECRET` | 首次安裝隨機產生 |
 | `TLS_IDLE_TIMEOUT` | `5m`；雙向都沒有流量達此時間後關閉 TLS 連線 |
 | `TLS_MAX_CONNECTIONS` | `2048`，所有出口共用的同時 TCP/TLS 連線上限 |
+| `CONTROL_D_API_TOKEN` | 選填，用於端點診斷的唯讀 token |
+| `CONTROL_D_API_TOKEN_FILE` | 選填，後端容器內掛載的 token 檔案路徑 |
 | `EXIT_RESTART_CRON` | `@every 12h`；設為 `disabled` 可停用定期重啟出口 |
 | `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`，設為 `0` 可停用 DNS 換址後的自動重連 |
 | `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |
