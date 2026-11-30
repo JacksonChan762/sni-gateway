@@ -100,6 +100,8 @@ The gateway checks the direct source IP on HTTP and TLS before applying the publ
 
 Control D runs in diagnostics-only mode because its Known IPs API lacks documented per-IP authorization and activity timestamps. With source enforcement enabled, the gateway uses the manual IP allowlist.
 
+Once verified Control D grants are supported, a valid grant will pass the source check without a manual IP entry or a country match. A published destination rule will still be required. [Source policy for verified Control D grants](docs/ACCESS-CONTROL.md#source-policy-for-verified-control-d-grants)
+
 ## Configuration
 
 Edit `.env` before installing or applying an update:

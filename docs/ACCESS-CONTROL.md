@@ -34,6 +34,12 @@ For diagnostics, set the read-only token as `CONTROL_D_API_TOKEN` in the private
 
 Use **Test token and load endpoints** to discover the endpoints, select the ones you want to check, enable periodic checks, and save. Checks share one worker and start at least five seconds apart across the account. The refresh interval is per endpoint, with longer effective intervals when the shared budget is exhausted. Read timeouts and failures back off, and HTTP 429 can defer all calls. **Check next endpoint now** uses the same limits. No credentials, Known IP records, or resolver configuration are stored by the diagnostics.
 
+### Source policy for verified Control D grants
+
+When verified Control D grants become available, an unexpired grant for the direct source IP from a selected endpoint will pass the source check on its own. Manual IP entries and country settings will be optional for those clients. Sources without a verified grant will still need a manual allowlist match and, if enabled, a matching country. Both paths will require a published destination rule.
+
+For a deployment using Control D alone, an empty manual list will deny all sources without a verified, unexpired grant. The current release requires a manual allowlist entry when enabling enforcement because it issues zero Control D grants.
+
 ## Upgrade and recovery
 
 Keep the PostgreSQL and published-route volumes. Existing exit containers keep their original sing-box configuration until recreated. Restart each active exit from **Exits** after upgrading to load the destination rules and turn off sing-box connection logs. Schedule this step for a period when restarting VPN connections is acceptable. Test an allowed route through each recreated exit and verify that private destinations are rejected in your staging network. The backend checks destination DNS answers inside the VPN exit before dialing, including private, loopback, link-local and metadata address ranges.

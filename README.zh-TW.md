@@ -102,6 +102,8 @@ Endpoint = vpn.example.com:51820
 
 Control D 目前提供唯讀診斷，因為官方 Known IPs API 未記載個別 IP 的授權狀態與活動時間。啟用來源存取控制後，閘道會依手動 IP 允許清單判斷來源是否受信任。
 
+未來支援可驗證的 Control D 授權後，有效的授權可直接通過來源檢查，免填手動 IP 清單，也免比對國家。目的網域仍須符合已發布的路由規則。[Control D 來源授權規則（英文）](docs/ACCESS-CONTROL.md#source-policy-for-verified-control-d-grants)
+
 ## 設定
 
 在安裝或套用更新前編輯 `.env`：
