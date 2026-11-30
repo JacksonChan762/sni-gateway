@@ -55,6 +55,12 @@ requirements.
 
 ## Other dependencies and release artifacts
 
+The optional local country lookup uses
+[maxminddb-golang v1.13.1](https://github.com/oschwald/maxminddb-golang/tree/v1.13.1)
+under the ISC license. Its [license text](backend/licenses/LICENSE.maxminddb-golang)
+is included in the backend image. The country database is obtained separately
+from [DB-IP.com](https://db-ip.com/db/download/ip-to-country-lite) under CC BY 4.0.
+
 Backend dependencies are recorded in `backend/go.mod` and `backend/go.sum`;
 frontend dependencies are recorded in `frontend/package-lock.json`. Dependency
 references do not relicense the upstream projects.

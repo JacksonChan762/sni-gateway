@@ -36,7 +36,7 @@ func TestDashboardStatsReportsConfiguredTLSLimit(t *testing.T) {
 
 	cfg := &config.Config{JWTSecret: "dashboard-test-secret"}
 	ingress := &gateway.Server{MaxConnections: 4096}
-	server := NewServer(cfg, nil, nil, nil, ingress)
+	server := NewServer(cfg, nil, nil, nil, ingress, nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/stats", nil)
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"exp": time.Now().Add(time.Minute).Unix()})
 	signed, err := token.SignedString([]byte(cfg.JWTSecret))

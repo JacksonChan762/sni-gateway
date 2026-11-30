@@ -158,11 +158,11 @@ func BuildExitConfig(exit models.Exit) ([]byte, error) {
 		dnsConfig["strategy"] = "ipv4_only"
 	}
 	config := map[string]any{
-		"log":       map[string]any{"level": "info"},
+		"log":       map[string]any{"disabled": true},
 		"inbounds":  []any{map[string]any{"type": "socks", "tag": "ingress", "listen": "0.0.0.0", "listen_port": 1080}},
 		"endpoints": []any{wireguard},
 		"dns":       dnsConfig,
-		"route":     map[string]any{"final": "vpn", "default_domain_resolver": "vpn-dns"},
+		"route":     protectedRoute("vpn-dns"),
 	}
 	return json.Marshal(config)
 }
@@ -210,11 +210,11 @@ func buildOpenVPNConfig(exit models.Exit, raw map[string]any) ([]byte, error) {
 		endpoint["domain_resolver"] = "bootstrap"
 	}
 	config := map[string]any{
-		"log":       map[string]any{"level": "info"},
+		"log":       map[string]any{"disabled": true},
 		"inbounds":  []any{map[string]any{"type": "socks", "tag": "ingress", "listen": "0.0.0.0", "listen_port": 1080}},
 		"endpoints": []any{endpoint},
 		"dns":       map[string]any{"servers": servers, "final": "vpn-dns"},
-		"route":     map[string]any{"final": "vpn", "default_domain_resolver": "vpn-dns"},
+		"route":     protectedRoute("vpn-dns"),
 	}
 	return json.Marshal(config)
 }

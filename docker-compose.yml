@@ -28,6 +28,7 @@ services:
     environment:
       DATABASE_URL: postgres://sni:sni_secret@postgres:5432/sni_gateway?sslmode=disable
       PORT: 8080
+      ADMIN_BIND: 0.0.0.0
       ROUTE_SNAPSHOT_PATH: /var/lib/sni-gateway/routes.json
       DOCKER_SOCKET: /var/run/docker.sock
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
@@ -37,6 +38,11 @@ services:
       WIREGUARD_DDNS_CHECK_INTERVAL: "${WIREGUARD_DDNS_CHECK_INTERVAL:-30s}"
       TLS_IDLE_TIMEOUT: "${TLS_IDLE_TIMEOUT:-5m}"
       TLS_MAX_CONNECTIONS: "${TLS_MAX_CONNECTIONS:-2048}"
+      CONTROL_D_API_TOKEN: "${CONTROL_D_API_TOKEN:-}"
+      CONTROL_D_API_TOKEN_FILE: "${CONTROL_D_API_TOKEN_FILE:-}"
+      GEOIP_DATABASE_PATH: "${GEOIP_DATABASE_PATH:-}"
+      GEOIP_RELOAD_INTERVAL: "${GEOIP_RELOAD_INTERVAL:-24h}"
+      GEOIP_MAX_AGE: "${GEOIP_MAX_AGE:-1080h}"
       PROVIDER_CATALOG_PATH: /var/lib/sni-gateway/providers.json.gz
       PROVIDER_CATALOG_UPDATE_INTERVAL: "${PROVIDER_CATALOG_UPDATE_INTERVAL:-24h}"
     volumes:
@@ -44,10 +50,10 @@ services:
       - published_routes:/var/lib/sni-gateway
     ports:
       - "127.0.0.1:8080:8080"
-      - "80:80"
-      - "443:443"
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      test: ["CMD-SHELL", "wget -Y off -qO- http://127.0.0.1:8080/health || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 10

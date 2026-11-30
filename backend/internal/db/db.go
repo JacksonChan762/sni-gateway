@@ -2,6 +2,7 @@ package db
 
 import (
 	"log"
+	"sni-gateway/internal/accesscontrol"
 	"sni-gateway/internal/models"
 
 	"gorm.io/driver/postgres"
@@ -28,6 +29,7 @@ func Init(dsn string) error {
 		&models.Subscription{},
 		&models.PublishHistory{},
 		&models.ExitRuntimeEvent{},
+		&accesscontrol.PolicyRecord{},
 	)
 	if err != nil {
 		return err

@@ -23,8 +23,8 @@ Docker Compose runs the backend and PostgreSQL. The backend serves the built Rea
 
 | Port | Purpose |
 | --- | --- |
-| Host TCP 80 | Redirect matched domains to HTTPS; unmatched domains return 404 |
-| Host TCP 443 | TLS passthrough using published SNI rules; unmatched names are closed |
+| Host TCP 80 | Redirect allowed sources with matched domains to HTTPS |
+| Host TCP 443 | TLS passthrough for allowed sources with published SNI rules |
 | `127.0.0.1:8080` | Admin UI and API |
 | Container TCP 1080 | Per-exit SOCKS listener on the private `vpn-net` network; not published on the host |
 
@@ -60,10 +60,11 @@ Then open the same local URL. Keep `.env` and database backups private; they con
 ## Configure routing
 
 1. **Create an exit.** Select a built-in provider, country or city, and WireGuard or OpenVPN. Enter the credentials requested by the form. To use your own VPN server, choose **Custom configuration** and import a WireGuard `.conf` or a portable OpenVPN `.ovpn` profile with its required certificates and keys.
-2. **Check the exit.** Startup probes the public IP through the VPN. **Running** indicates that the probe succeeded; **Unhealthy** indicates failure. **Logs** shows runtime output, and **Check status** probes the current connection again.
+2. **Check the exit.** Startup probes the public IP through the VPN. **Running** indicates that the probe succeeded; **Unhealthy** indicates failure. **Check status** probes the current connection again. Managed sing-box exits suppress connection logging.
 3. **Add rules.** Map exact domains or domain suffixes to exits. Use **New folder** on the Rules page to organize manual rules, then choose a folder when adding or editing rules. You can filter by folder and search within it. Deleting a folder moves its rules to **Unfiled**.
 4. **Publish.** Validate and publish the saved rules from **Publish**. New connections immediately use the published table. Rollback restores the previous table. Subscription syncs can also publish updates.
-5. **Send client traffic to the gateway.** Configure client DNS or a hosts entry for the routed domains, then access them over HTTPS.
+5. **Enable Access Control.** Add the trusted public source IPs or CIDRs, enable enforcement, and save. New installations block forwarding until this step. See the [access-control guide](docs/ACCESS-CONTROL.md).
+6. **Send client traffic to the gateway.** Configure client DNS or a hosts entry for the routed domains, then access them over HTTPS.
 
 Provider credentials depend on the provider and protocol: OpenVPN may require service credentials and client certificates; WireGuard requires a private key and, where applicable, a tunnel address and preshared key. The UI shows the required fields.
 
@@ -84,6 +85,12 @@ Use a DDNS hostname that resolves to an address the exit container can reach, an
 The gateway checks active custom WireGuard hostname exits for DNS address changes. When the new DNS answer persists and two VPN probes fail, it attempts one restart of the affected container for that change. The first DNS result after backend startup establishes the comparison baseline. Use **Restart** to retry immediately.
 
 The import preserves `MTU` from `[Interface]` and `PersistentKeepalive` from `[Peer]`. Edit them under **Advanced settings**. An MTU suited to the path can help avoid fragmentation or stalls. Keepalive can keep a NAT mapping open during idle periods.
+
+## Access Control
+
+The gateway checks the direct source IP on HTTP and TLS before applying the published domain rules. Optional country filtering uses a local DB-IP Country Lite database. The Control D panel supports read-only endpoint diagnostics. Automatic grants are disabled pending documented per-IP authorization and activity timestamps. Existing deployments with published routes show an unprotected warning until enforcement is enabled.
+
+[Setup, upgrades and troubleshooting](docs/ACCESS-CONTROL.md)
 
 ## Configuration
 

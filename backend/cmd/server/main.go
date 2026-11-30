@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"strconv"
 	"syscall"
 	"time"
 
+	"sni-gateway/internal/accesscontrol"
 	"sni-gateway/internal/api"
 	"sni-gateway/internal/catalog"
 	"sni-gateway/internal/config"
@@ -81,14 +83,15 @@ func main() {
 	restartScheduler.Start()
 	defer restartScheduler.Stop()
 
-	addr := ":" + cfg.Port
+	addr := net.JoinHostPort(cfg.AdminBind, cfg.Port)
 	log.Printf("SNI Gateway backend starting on %s", addr)
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	catalog.StartUpdater(ctx, cfg.ProviderCatalogPath, updateInterval)
+	geo, policy, control := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
 	ingress := &gateway.Server{
-		Router: cfgGen, HTTPAddr: ":80", TLSAddr: ":443",
+		Router: cfgGen, Access: policy, HTTPAddr: ":80", TLSAddr: ":443",
 		IdleTimeout: idleTimeout, MaxConnections: tlsMaxConnections,
 	}
 	if err := ingress.Start(ctx); err != nil {
@@ -100,7 +103,8 @@ func main() {
 		defer close(ddnsDone)
 		exitMgr.MonitorWireguardDDNS(ctx, ddnsInterval)
 	}()
-	server := api.NewServer(cfg, exitMgr, subMgr, cfgGen, ingress)
+	accessAPI := api.NewAccessHandler(policy, geo, control, ingress)
+	server := api.NewServer(cfg, exitMgr, subMgr, cfgGen, ingress, accessAPI)
 	listenErr := make(chan error, 1)
 	go func() { listenErr <- server.Listen(addr) }()
 	select {
@@ -121,4 +125,47 @@ func main() {
 	if sqlDB, err := db.DB.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
+}
+
+func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*accesscontrol.GeoIP, *accesscontrol.Manager, *accesscontrol.ControlD) {
+	reload, err := time.ParseDuration(cfg.GeoIPReloadInterval)
+	if err != nil || reload <= 0 {
+		log.Fatal("GEOIP_RELOAD_INTERVAL must be a positive duration")
+	}
+	maxAge, err := time.ParseDuration(cfg.GeoIPMaxAge)
+	if err != nil || maxAge <= 0 {
+		log.Fatal("GEOIP_MAX_AGE must be a positive duration")
+	}
+	geo := accesscontrol.NewGeoIP(cfg.GeoIPPath, maxAge)
+	if err := geo.Reload(); err != nil {
+		log.Printf("Load country database: %v", err)
+	}
+	go geo.Run(ctx, reload)
+
+	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	policy, err := accesscontrol.New(initCtx, accesscontrol.PostgresStore{DB: db.DB}, legacy, geo)
+	if err != nil {
+		log.Fatalf("Load access-control policy: %v", err)
+	}
+	switch policy.State().Mode() {
+	case "setup_required":
+		log.Print("Public forwarding is blocked until access control is configured")
+	case "unprotected":
+		log.Print("Warning: source access control is disabled for public forwarding")
+	}
+
+	token := cfg.ControlDToken
+	if cfg.ControlDTokenFile != "" {
+		token = ""
+		data, err := os.ReadFile(cfg.ControlDTokenFile)
+		if err != nil {
+			log.Print("Control D token file is unreadable")
+		} else {
+			token = string(data)
+		}
+	}
+	control := accesscontrol.NewControlD(policy, token)
+	go control.Run(ctx)
+	return geo, policy, control
 }

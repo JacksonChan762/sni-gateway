@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,14 @@ import (
 )
 
 type Router interface{ ExitName(host string) string }
+
+type SourceAccess interface{ Allowed(netip.Addr) bool }
+
+// AccessStats counts completed source and published-route admission decisions.
+type AccessStats struct {
+	Allowed uint64 `json:"allowed"`
+	Denied  uint64 `json:"denied"`
+}
 
 // DefaultMaxConnections is the admission limit when no custom limit is set.
 const DefaultMaxConnections = 2048
@@ -31,6 +40,7 @@ type TLSStats struct {
 // Server accepts clear HTTP redirects and TLS passthrough on separate ports.
 type Server struct {
 	Router         Router
+	Access         SourceAccess
 	HTTPAddr       string
 	TLSAddr        string
 	IdleTimeout    time.Duration
@@ -46,6 +56,17 @@ type Server struct {
 	limit        int
 	rejected     uint64
 	wg           sync.WaitGroup
+	allowed      atomic.Uint64
+	denied       atomic.Uint64
+	dialExit     func(context.Context, string, string, uint16) (net.Conn, error)
+}
+
+func (s *Server) AccessStats() AccessStats {
+	return AccessStats{Allowed: s.allowed.Load(), Denied: s.denied.Load()}
+}
+
+func (s *Server) sourceAllowed(ip netip.Addr) bool {
+	return s.Access == nil || s.Access.Allowed(ip.WithZone("").Unmap())
 }
 
 func (s *Server) connectionLimit() int {
@@ -92,7 +113,11 @@ func (s *Server) Start(ctx context.Context) error {
 		return errors.New("gateway already started")
 	}
 	acceptCtx, cancelAccept := context.WithCancel(ctx)
-	httpServer := &http.Server{Addr: s.HTTPAddr, ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(s.redirect)}
+	httpServer := &http.Server{
+		Addr: s.HTTPAddr, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
+		ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 32 << 10,
+		Handler: http.HandlerFunc(s.redirect),
+	}
 	s.listener = listener
 	s.httpListener = httpListener
 	s.cancelAccept = cancelAccept
@@ -102,7 +127,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.wg.Add(1)
 	s.mu.Unlock()
 	go func() {
-		if err := httpServer.Serve(httpListener); err != nil && err != http.ErrServerClosed {
+		if err := httpServer.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			log.Printf("HTTP ingress failed: %v", err)
 		}
 	}()
@@ -217,32 +242,49 @@ func (s *Server) Close() {
 }
 
 func (s *Server) redirect(w http.ResponseWriter, r *http.Request) {
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	if !s.sourceAllowed(peer.Addr()) {
+		s.denied.Add(1)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	host := strings.ToLower(r.Host)
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		host = name
 	}
-	if s.Router.ExitName(host) == "" {
+	if !validDNSName(strings.TrimSuffix(host, ".")) || s.Router.ExitName(host) == "" {
+		s.denied.Add(1)
 		http.NotFound(w, r)
 		return
 	}
+	s.allowed.Add(1)
 	http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
 }
 
 func (s *Server) handleTLS(ctx context.Context, in net.Conn) {
 	defer in.Close()
+	peer, _ := in.RemoteAddr().(*net.TCPAddr)
+	if peer == nil || !s.sourceAllowed(peer.AddrPort().Addr()) {
+		s.denied.Add(1)
+		return
+	}
 	host, preface, err := ReadServerName(in)
 	if err != nil {
+		s.denied.Add(1)
 		return
 	}
 	exit := s.Router.ExitName(host)
 	if exit == "" {
+		s.denied.Add(1)
 		return
 	}
-	out, err := DialSOCKSContext(ctx, "singbox-"+exit+":1080", host, 443)
+	s.allowed.Add(1)
+	dial := s.dialExit
+	if dial == nil {
+		dial = DialSOCKSContext
+	}
+	out, err := dial(ctx, "singbox-"+exit+":1080", host, 443)
 	if err != nil {
-		if ctx.Err() == nil {
-			log.Printf("exit %s dial failed: %v", exit, err)
-		}
 		return
 	}
 	defer out.Close()
