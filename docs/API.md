@@ -135,14 +135,12 @@ These endpoints require an admin JWT. Responses use `Cache-Control: no-store`.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/access-control` | Return policy, revision, effective mode, aggregate ingress decisions, GeoIP status and Control D diagnostics. |
+| `GET /api/access-control` | Return policy, revision, effective mode, aggregate ingress decisions, GeoIP status. |
 | `PUT /api/access-control` | Validate and persist a complete policy, then activate it for new connections. |
 | `GET /api/access-control/countries` | List ISO 3166-1 alpha-2 codes. |
 | `POST /api/access-control/preview` | Evaluate the saved source policy for `{"ip":"203.0.113.10"}`, including local country lookup where available. |
-| `POST /api/access-control/control-d/devices` | Test the configured token and return endpoint IDs and names. |
-| `POST /api/access-control/control-d/sync` | Check one eligible selected endpoint immediately, subject to the shared budget and backoff. |
 
-Pass the revision from the latest policy response. Stale writes return HTTP 409. To enable enforcement, configure an active manual IP or CIDR or enable Control D checks with a selected endpoint. Exact IPs and CIDRs are canonicalized. Duplicate entries are rejected and overlapping entries are allowed. An empty country list denies traffic subject to the country filter. Control D settings govern diagnostics only, so enabling enforcement with Control D alone denies all public forwarding.
+Pass the revision from the latest policy response. Stale writes return HTTP 409. Enable enforcement with an active manual IP or CIDR, or explicitly enable country-only access with `country_filter.standalone: true`, `country_filter.enabled: true`, `manual_ip_allowlist_enabled: false` and a nonempty country list. If both manual IP and country filtering are enabled, both must match. Empty or unavailable country data denies country-filtered traffic. Exact IPs and CIDRs are canonicalized; duplicates are rejected.
 
 Set `manual_ip_allowlist_enabled` to `false` to keep saved manual entries inactive. Omit the field to keep the current toggle value. Older saved policies default to using their manual entries.
 
@@ -154,15 +152,9 @@ Set `manual_ip_allowlist_enabled` to `false` to keep saved manual entries inacti
     "manual_ip_allowlist_enabled": true,
     "manual_ip_allowlist": [{"network": "203.0.113.10", "description": "Home"}],
     "country_filter": {"enabled": false},
-    "allowed_countries": [],
-    "control_d": {
-      "enabled": false,
-      "endpoint_ids": [],
-      "refresh_interval_seconds": 60,
-      "timeout_seconds": 2
-    }
+    "allowed_countries": []
   }
 }
 ```
 
-Effective modes are `setup_required`, `protected`, and `unprotected`. The preview evaluates the source only. Actual forwarding also requires a published destination rule. The Control D sync endpoint returns 429 when busy or backed off. The API returns only token configuration status. See the [access-control guide](ACCESS-CONTROL.md).
+Effective modes are `setup_required`, `protected`, and `unprotected`. The preview evaluates the source only. Actual forwarding also requires a published destination rule. See the [access-control guide](ACCESS-CONTROL.md).

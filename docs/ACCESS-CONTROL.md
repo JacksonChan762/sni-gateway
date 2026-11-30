@@ -2,45 +2,23 @@
 
 ## Activate
 
-1. Open the admin UI on `127.0.0.1:8080` or through the existing SSH forward.
-2. In **Access Control**, add the public IPv4 and IPv6 addresses or CIDRs that the gateway should trust. Add a description if useful. Use the smallest ranges that cover your clients. The gateway checks the TCP peer seen by Go, so the address used by DNS, a VPN, or a local IP lookup can differ.
-3. Enable enforcement and save. Test the saved policy with **Preview saved policy**. Publish a route and test HTTPS from a trusted network and an untrusted network. Both ports require a published route.
-4. Optionally install a country database, enable source-country filtering, and select the countries and territories you permit. An enabled filter with no country selected denies all proxy traffic.
+Open the admin UI on `127.0.0.1:8080` or through the existing SSH forward.
 
-The UI stays available on the admin listener when public forwarding is blocked. New installations start with forwarding blocked. On the first upgrade, a pre-existing published routing table with active rules preserves current forwarding and displays an **unprotected** warning until you enable enforcement. Setup and all later policy changes persist in PostgreSQL independently of route publication. Updates take effect for new TLS connections and each HTTP request. Established TLS streams can finish. Turn off **Use manual IP allowlist** to suspend every saved manual IP or CIDR while enforcement stays on. Turn it back on to use those entries again.
+- **IP only:** enable the manual allowlist and add trusted IPv4/IPv6 IPs or CIDRs.
+- **IP and country:** enable both lists. The source must match both.
+- **Country only:** turn off the manual allowlist, enable country filtering, select countries, explicitly enable **Allow country-only access**, confirm and save. Anyone in the selected countries can use published routes; this is not private authentication and may be prohibited by the VPS provider. Use trusted individual IPs when possible.
 
-Source filtering uses the local socket address of the remote peer. Forwarded-IP headers have no effect. Keep the host management port on loopback and SOCKS port 1080 inside `vpn-net`. Keep the Docker bridge and host firewall in their default NAT configuration and verify the peer address from a separate client over each enabled IP family. If the host or an upstream proxy rewrites source addresses, the gateway will see only the rewritten address. Do not authorize a shared proxy or bridge address as a substitute for the client.
+Enable enforcement and save. Check the saved policy using **Preview saved policy** and test a published HTTPS route from trusted and untrusted networks. Both ports require a published route. An empty or disabled source allowlist denies traffic with enforcement on. Existing policies never automatically become country-only during upgrade. The admin UI remains accessible.
 
-## Country database
+Source filtering uses the direct TCP peer, not forwarded headers. Verify both IP families from separate clients. NAT, CGNAT and GeoIP are approximate. Do not authorize a shared proxy or bridge IP as a substitute for individual clients.
 
-Download the [DB-IP Country Lite MMDB](https://db-ip.com/db/download/ip-to-country-lite) and decompress it. It covers IPv4 and IPv6 and is distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). IP geolocation by [DB-IP.com](https://db-ip.com/). Downloads are public and require no account.
+## Automatic country database
 
-For the default Compose volume, set `GEOIP_DATABASE_PATH=/var/lib/sni-gateway/country.mmdb` in `.env`. Copy a downloaded MMDB into the existing backend container and rename it into place so the reader sees a complete file.
+The backend downloads [DB-IP Country Lite MMDB](https://db-ip.com/db/download/ip-to-country-lite) over HTTPS at startup when needed and checks daily by default. It tries the current monthly release, falling back to the previous month on HTTP 404. A failed download retains the last valid database and retries within 15 minutes (or sooner if the configured interval is shorter). The download is size-limited, validated and atomically renamed into the existing `published_routes` volume; the in-memory snapshot is replaced without restarting the service. Country filtering fails closed if no current valid database is available.
 
-```bash
-docker compose cp ./country.mmdb backend:/var/lib/sni-gateway/country.mmdb.next
-docker compose exec -T backend mv /var/lib/sni-gateway/country.mmdb.next /var/lib/sni-gateway/country.mmdb
-```
+Default settings: `GEOIP_DATABASE_PATH=/var/lib/sni-gateway/country.mmdb`, `GEOIP_AUTO_UPDATE=true`, `GEOIP_RELOAD_INTERVAL=24h`, `GEOIP_MAX_AGE=1080h` (45 days). To use a manually maintained database, set `GEOIP_AUTO_UPDATE=false` and replace the database atomically. No API key or additional container is required. The Country database panel displays the active build date, age and automatic update setting.
 
-Recreate the backend once after changing environment variables. Repeat the copy and rename when DB-IP publishes a new monthly release. An existing host job can download and install the file. The backend checks for a replacement every `GEOIP_RELOAD_INTERVAL` (24 hours by default) and keeps the last valid file in memory after an unsuccessful reload. When the file is missing, invalid at startup, or older than `GEOIP_MAX_AGE` (45 days by default, measured from the database build), country-filtered sources are denied. The **Country database** panel shows the active database age.
-
-GeoIP is approximate. Roaming, mobile networks, VPNs, and outdated IP allocations can change the observed country. Country filtering is an additional restriction. Manual IP grants may be shared by clients behind the same NAT or carrier-grade NAT.
-
-## Control D
-
-The read-only client lists available endpoints and checks Known IPs for selected endpoints. The official Known IPs reference describes both logged and authorized IPs, and its response schema specifies no per-IP authorization or activity timestamp. The gateway reports **Unverified** and issues zero dynamic grants. It discards Known IP records, and incoming proxy traffic never initiates a Control D request. Existing DNS redirection and device profiles can continue to be used with the manual allowlist. [List All Endpoints](https://docs.controld.com/reference/get_devices) · [List Known IPs](https://docs.controld.com/reference/get_access)
-
-For diagnostics, set the read-only token as `CONTROL_D_API_TOKEN` in the private deployment environment or set `CONTROL_D_API_TOKEN_FILE` to an existing Docker secret file mounted in the backend container. The file takes precedence when set. Recreate the backend after changing the token. The UI shows only whether a token was configured. Treat endpoint IDs and resolver identifiers as private.
-
-Use **Test token and load endpoints** to discover the endpoints, select the ones you want to check, enable periodic checks, and save. Checks share one worker and start at least five seconds apart across the account. The refresh interval is per endpoint, with longer effective intervals when the shared budget is exhausted. Read timeouts and failures back off, and HTTP 429 can defer all calls. **Check next endpoint now** uses the same limits. No credentials, Known IP records, or resolver configuration are stored by the diagnostics.
-
-To leave only Control D checks enabled, select an endpoint, enable periodic checks, and turn off **Use manual IP allowlist** and **Enable source-country filtering**. Keep **Enforce access control** enabled. This configuration blocks all public forwarding while Control D issues zero verified grants. The admin UI remains accessible, and both lists are kept for later use.
-
-### Source policy for verified Control D grants
-
-When verified Control D grants become available, an unexpired grant for the direct source IP from a selected endpoint will pass the source check on its own. Manual IP entries and country settings will be optional for those clients. Sources without a verified grant will still need a manual allowlist match and, if enabled, a matching country. Both paths will require a published destination rule.
-
-For a deployment using Control D alone, the gateway will deny any source without a verified, unexpired grant.
+IP geolocation by [DB-IP.com](https://db-ip.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Upgrade and recovery
 

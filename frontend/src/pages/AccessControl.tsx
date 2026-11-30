@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import {
-  getAccessCountries, getAccessStatus, getApiError, getControlDDevices, previewAccess,
-  saveAccessSettings, syncControlD, type AccessSettings, type AccessStatus,
+  getAccessCountries, getAccessStatus, getApiError, previewAccess,
+  saveAccessSettings, type AccessStatus,
 } from '../api/client'
 import { useConfirm } from '../components/ConfirmModal'
 import { useToast } from '../components/Toast'
@@ -28,7 +28,7 @@ export function AccessBanner({ mode }: { mode: AccessStatus['mode'] }) {
       <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
       <p>{mode === 'unprotected'
         ? 'Public ingress is unprotected. Anyone who can reach the gateway can use its published routes.'
-        : 'Public forwarding is blocked. Add a trusted IP or CIDR and enable enforcement to activate it.'}</p>
+        : 'Public forwarding is blocked. Choose a trusted source policy and enable enforcement to activate it.'}</p>
     </div>
   )
 }
@@ -61,6 +61,7 @@ function AccessHealth({ status }: { status: AccessStatus }) {
         {status.geoip.built_at && <p className="mt-2 text-sm text-gray-400">
           Built {new Date(status.geoip.built_at).toLocaleDateString()} · {Math.floor(status.geoip.age_seconds / 86400)} days old
         </p>}
+        <p className="mt-2 text-sm text-gray-400">Automatic download and updates: {status.geoip.auto_update ? 'On' : 'Off'}</p>
         <p className="mt-2 text-xs text-gray-400">
           IP geolocation by <a className="text-indigo-300 underline" href="https://db-ip.com/">DB-IP.com</a>
         </p>
@@ -74,6 +75,7 @@ function PreviewPolicy() {
   const preview = useMutation({ mutationFn: previewAccess })
   const reasons: Record<string, string> = {
     manual_allowlist: 'Matched a manual allowlist entry.',
+    country_allowlist: 'Matched an explicitly enabled country-only policy.',
     manual_allowlist_disabled: 'The manual allowlist is off.',
     untrusted_ip: 'No trusted IP or CIDR matched.',
     country_denied: 'The country was unavailable or outside the allowlist.',
@@ -135,77 +137,6 @@ function CountryPicker({ selected, onChange }: { selected: string[]; onChange: (
   )
 }
 
-function ControlDSettings({ live, draft, onChange }: {
-  live: AccessStatus
-  draft: AccessSettings['control_d']
-  onChange: (value: AccessSettings['control_d']) => void
-}) {
-  const client = useQueryClient()
-  const devices = useMutation({ mutationFn: getControlDDevices })
-  const sync = useMutation({
-    mutationFn: syncControlD,
-    onSettled: () => { void client.invalidateQueries({ queryKey: accessStatusKey }) },
-  })
-  const discovered = new Map(devices.data?.map(device => [device.id, device.name]))
-  const allIDs = Array.from(new Set([...draft.endpoint_ids, ...discovered.keys()]))
-  const status = live.control_d
-
-  return (
-    <section className="card space-y-4" aria-labelledby="controld-settings">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="controld-settings" className="text-base font-semibold text-white">Control D</h2>
-        <span className={status.state === 'unverified' ? 'badge-yellow' : 'badge-gray'}>
-          {status.state === 'unverified' ? 'Unverified' : 'Diagnostics off'}
-        </span>
-      </div>
-      <p className="text-sm text-gray-400">The Known IPs API lacks documented per-IP authorization and freshness. Dynamic grants are disabled.</p>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-800 bg-gray-950/50 p-3">
-        <span className="text-sm text-gray-300">Read-only token · {status.token_configured ? 'Configured on server' : 'Missing'}</span>
-        <button type="button" className="btn-secondary" onClick={() => devices.mutate()} disabled={!status.token_configured || devices.isPending}>
-          {devices.isPending ? 'Checking…' : 'Test token and load endpoints'}
-        </button>
-      </div>
-      {devices.error && <p role="alert" className="text-sm text-red-300">{getApiError(devices.error)}</p>}
-      {devices.isSuccess && <p role="status" className="text-sm text-emerald-300">Connected. {devices.data.length} endpoints returned.</p>}
-      <label className="flex items-center gap-2 text-sm text-gray-200">
-        <input type="checkbox" checked={draft.enabled} onChange={event => onChange({ ...draft, enabled: event.target.checked })} />
-        Enable periodic endpoint checks
-      </label>
-      {allIDs.length > 0 && <fieldset className="max-h-44 space-y-2 overflow-y-auto rounded-xl border border-gray-800 px-3 pb-3">
-        <legend className="label px-1">Selected endpoints</legend>
-        {allIDs.map(id => <label key={id} className="flex items-center gap-2 text-sm text-gray-200">
-          <input type="checkbox" checked={draft.endpoint_ids.includes(id)}
-            onChange={() => onChange({ ...draft, endpoint_ids: toggleValue(draft.endpoint_ids, id) })} />
-          <span className="min-w-0 break-all">{discovered.get(id) || id}</span>
-        </label>)}
-      </fieldset>}
-      <div className="grid grid-cols-2 gap-3">
-        <label><span className="label">Refresh interval (s)</span>
-          <input type="number" min={60} max={3600} className="input" value={draft.refresh_interval_seconds || ''}
-            onChange={event => onChange({ ...draft, refresh_interval_seconds: Number(event.target.value) })} required />
-        </label>
-        <label><span className="label">Request timeout (s)</span>
-          <input type="number" min={1} max={10} className="input" value={draft.timeout_seconds || ''}
-            onChange={event => onChange({ ...draft, timeout_seconds: Number(event.target.value) })} required />
-        </label>
-      </div>
-      <div className="space-y-3 border-t border-gray-800 pt-4">
-        <dl className="grid grid-cols-2 gap-3 text-sm">
-          <div><dt className="text-gray-400">Last successful check</dt><dd>{status.last_successful_sync ? new Date(status.last_successful_sync).toLocaleString() : '—'}</dd></div>
-          <div><dt className="text-gray-400">Next scheduled check</dt><dd>{status.next_scheduled_sync ? new Date(status.next_scheduled_sync).toLocaleString() : '—'}</dd></div>
-          <div><dt className="text-gray-400">Failing endpoints</dt><dd>{status.failed_endpoints}</dd></div>
-          <div><dt className="text-gray-400">Active dynamic IPs</dt><dd>0</dd></div>
-        </dl>
-        {status.error && <p className="text-sm text-amber-300">{status.error}</p>}
-        <button type="button" className="btn-secondary" disabled={sync.isPending || !status.token_configured || status.state === 'disabled'}
-          onClick={() => sync.mutate()}>{sync.isPending ? 'Checking…' : 'Check next endpoint now'}</button>
-        {sync.error && <p role="alert" className="text-sm text-red-300">{getApiError(sync.error)}</p>}
-        {sync.isSuccess && <p role="status" className="text-sm text-emerald-300">Endpoint responded.</p>}
-      </div>
-    </section>
-  )
-}
-
 function PolicyEditor({ live }: { live: AccessStatus }) {
   const [draft, setDraft] = useState(live.settings)
   const [revision, setRevision] = useState(live.revision)
@@ -239,6 +170,12 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
       message: 'Anyone who can reach the gateway will be able to use its published routes.',
       confirmText: 'Disable enforcement', dangerous: true,
     })) return
+    if (draft.enabled && draft.manual_ip_allowlist_enabled === false && draft.country_filter.enabled && draft.country_filter.standalone &&
+        !(saved.enabled && saved.manual_ip_allowlist_enabled === false && saved.country_filter.enabled && saved.country_filter.standalone && JSON.stringify(draft.allowed_countries) === JSON.stringify(saved.allowed_countries)) && !await confirm({
+      title: 'Allow public access from selected countries?',
+      message: 'Anyone in these countries can use your published routes. This is not private authentication and may violate your VPS provider rules.',
+      confirmText: 'Allow country-only access', dangerous: true,
+    })) return
     save.mutate()
   }
 
@@ -246,18 +183,20 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
   const manualEnabled = draft.manual_ip_allowlist_enabled ?? true
   const countryEnabled = draft.country_filter.enabled
   const hasManualEntries = manualEnabled && entries.length > 0
-  const controlDSelected = draft.control_d.enabled && draft.control_d.endpoint_ids.length > 0
-  const missingSource = !live.settings.enabled && draft.enabled && !hasManualEntries && !controlDSelected
+  const countryOnly = !manualEnabled && countryEnabled && draft.country_filter.standalone === true
+  const hasCountryOnly = countryOnly && draft.allowed_countries.length > 0
+  const missingSource = !live.settings.enabled && draft.enabled && !hasManualEntries && !hasCountryOnly
   const updateEntry = (index: number, property: 'network' | 'description', value: string) => {
     setDraft({ ...draft, manual_ip_allowlist: entries.map((entry, i) => i === index ? { ...entry, [property]: value } : entry) })
   }
 
   return (<>
     <form onSubmit={submit} className="space-y-4">
-      {draft.enabled && !hasManualEntries && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
-        {missingSource ? 'Enable the manual allowlist with an IP or CIDR, or select a Control D endpoint and enable checks.' :
-          controlDSelected ? 'Control D provides diagnostics only. With no active manual IP entries, this policy blocks all public forwarding.' :
-            'This policy blocks all public forwarding because there are no active manual IP entries.'}
+      {draft.enabled && !hasManualEntries && !hasCountryOnly && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
+        This policy blocks all public forwarding. Add a trusted IP or explicitly enable country-only access.
+      </p>}
+      {draft.enabled && countryOnly && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
+        Country-only access is not private authentication. Anyone in the selected countries can use published routes.
       </p>}
       <section className="card space-y-4" aria-labelledby="source-policy">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -267,7 +206,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
             Enforce access control
           </label>
         </div>
-        <p className="text-sm text-gray-400">Country filtering adds a requirement for sources matched by the manual IP allowlist.</p>
+        <p className="text-sm text-gray-400">Use IP-only access, IP and country together, or explicitly opt into country-only access.</p>
         <div className="border-t border-gray-800 pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-gray-200">Manual IP allowlist</h3>
@@ -278,7 +217,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
           </div>
           <label className="mb-3 flex items-center gap-2 text-sm font-medium text-gray-200">
             <input type="checkbox" checked={manualEnabled}
-              onChange={event => setDraft({ ...draft, manual_ip_allowlist_enabled: event.target.checked })} />
+              onChange={event => setDraft({ ...draft, manual_ip_allowlist_enabled: event.target.checked, country_filter: { ...draft.country_filter, standalone: false } })} />
             Use manual IP allowlist
           </label>
           {!manualEnabled && <p className="mb-3 text-sm text-gray-400">Saved entries are kept for when the manual allowlist is turned back on.</p>}
@@ -301,17 +240,20 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
         </div>
         <div className="space-y-3 border-t border-gray-800 pt-4">
           <label className="flex items-center gap-2 text-sm font-medium text-gray-200">
-            <input type="checkbox" checked={countryEnabled} onChange={event => setDraft({ ...draft, country_filter: { enabled: event.target.checked } })} />
+            <input type="checkbox" checked={countryEnabled} onChange={event => setDraft({ ...draft, country_filter: { enabled: event.target.checked, standalone: false } })} />
             Enable source-country filtering
           </label>
           {countryEnabled && <>
+            {!manualEnabled && <label className="flex items-center gap-2 text-sm text-amber-200">
+              <input type="checkbox" checked={countryOnly} onChange={event => setDraft({ ...draft, country_filter: { ...draft.country_filter, standalone: event.target.checked } })} />
+              Allow country-only access (no individual IP authentication)
+            </label>}
             {draft.allowed_countries.length === 0 && <p role="status" className="text-sm text-amber-300">An empty country allowlist denies all traffic subject to the country filter.</p>}
             {live.geoip.state !== 'ready' && <p className="text-sm text-amber-300">Country-filtered traffic is denied until a current country database is available.</p>}
             <CountryPicker selected={draft.allowed_countries} onChange={allowed_countries => setDraft({ ...draft, allowed_countries })} />
           </>}
         </div>
       </section>
-      <ControlDSettings live={live} draft={draft.control_d} onChange={control_d => setDraft({ ...draft, control_d })} />
       {outdated && <p role="alert" className="text-sm text-amber-300">The saved policy changed. Reload it before making another change.</p>}
       {save.error && <p role="alert" className="text-sm text-red-300">{getApiError(save.error)}</p>}
       <div className="flex flex-wrap items-center gap-3">

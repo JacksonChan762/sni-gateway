@@ -9,10 +9,9 @@ type Config struct {
 	Port                          string
 	AdminBind                     string
 	GeoIPPath                     string
+	GeoIPAutoUpdate               string
 	GeoIPReloadInterval           string
 	GeoIPMaxAge                   string
-	ControlDToken                 string
-	ControlDTokenFile             string
 	DatabaseURL                   string
 	JWTSecret                     string
 	AdminUsername                 string
@@ -31,11 +30,10 @@ func Load() *Config {
 	return &Config{
 		Port:                          getEnv("PORT", "8080"),
 		AdminBind:                     getEnv("ADMIN_BIND", "127.0.0.1"),
-		GeoIPPath:                     os.Getenv("GEOIP_DATABASE_PATH"),
+		GeoIPPath:                     getEnv("GEOIP_DATABASE_PATH", "/var/lib/sni-gateway/country.mmdb"),
+		GeoIPAutoUpdate:               getEnv("GEOIP_AUTO_UPDATE", "true"),
 		GeoIPReloadInterval:           getEnv("GEOIP_RELOAD_INTERVAL", "24h"),
 		GeoIPMaxAge:                   getEnv("GEOIP_MAX_AGE", "1080h"),
-		ControlDToken:                 os.Getenv("CONTROL_D_API_TOKEN"),
-		ControlDTokenFile:             os.Getenv("CONTROL_D_API_TOKEN_FILE"),
 		DatabaseURL:                   getEnv("DATABASE_URL", "postgres://sni:sni@postgres:5432/sni_gateway?sslmode=disable"),
 		JWTSecret:                     getEnv("JWT_SECRET", "change-me-in-production"),
 		AdminUsername:                 getEnv("ADMIN_USERNAME", "admin"),

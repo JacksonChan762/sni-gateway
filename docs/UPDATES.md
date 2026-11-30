@@ -103,9 +103,7 @@ Before updating to the access-control release, restrict public ports while you c
 
 Open **Access Control**, configure trusted sources and enable enforcement. Recreate each running VPN exit by using **Restart** in the UI, then verify client source addresses and routed traffic over each enabled IP family. Route rollback does not roll back access policy. Older application versions do not enforce this policy, so restrict public ports before rolling back to one.
 
-The updater preserves the deployment's `.env`. To enable optional Control D diagnostics, configure a read-only token as described in the access-control guide. For token changes after the current revision has already been deployed, run `docker compose up -d --force-recreate --wait backend` to reload the credential.
-
-Review the manual IP allowlist and country switch after updating. Either can be turned off independently in the admin UI. Keep a manual IP or CIDR active if public forwarding should continue with enforcement on. Control D checks currently provide diagnostics only.
+The updater preserves the deployment's `.env`. The backend no longer uses legacy provider diagnostic tokens; remove unused credentials from your private environment if desired. The country database downloads automatically into the existing volume by default. Review Access Control after updating: use IP-only, IP and country, or explicitly enable country-only access. No existing policy is automatically broadened.
 
 [Access control setup and recovery](ACCESS-CONTROL.md)
 

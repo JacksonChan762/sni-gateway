@@ -236,14 +236,8 @@ export interface AccessSettings {
   enabled: boolean
   manual_ip_allowlist_enabled?: boolean
   manual_ip_allowlist: { network: string; description: string }[]
-  country_filter: { enabled: boolean }
+  country_filter: { enabled: boolean; standalone?: boolean }
   allowed_countries: string[]
-  control_d: {
-    enabled: boolean
-    endpoint_ids: string[]
-    timeout_seconds: number
-    refresh_interval_seconds: number
-  }
 }
 
 export interface AccessStatus {
@@ -255,21 +249,10 @@ export interface AccessStatus {
     state: 'not_configured' | 'unavailable' | 'stale' | 'ready'
     built_at?: string
     age_seconds: number
-  }
-  control_d: {
-    state: 'disabled' | 'unverified'
-    token_configured: boolean
-    last_successful_sync: string | null
-    next_scheduled_sync: string | null
-    failed_endpoints: number
-    error?: string
+    auto_update: boolean
   }
 }
 
-export interface ControlDDevice {
-  id: string
-  name: string
-}
 
 export interface AccessDecision {
   allowed: boolean
@@ -283,6 +266,3 @@ export const saveAccessSettings = (revision: number, settings: AccessSettings) =
 export const getAccessCountries = () => api.get<string[]>('/access-control/countries').then(r => r.data)
 export const previewAccess = (ip: string) =>
   api.post<AccessDecision>('/access-control/preview', { ip }).then(r => r.data)
-export const getControlDDevices = () =>
-  api.post<ControlDDevice[]>('/access-control/control-d/devices').then(r => r.data)
-export const syncControlD = () => api.post<AccessStatus['control_d']>('/access-control/control-d/sync').then(r => r.data)

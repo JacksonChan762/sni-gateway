@@ -89,7 +89,7 @@ func main() {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	catalog.StartUpdater(ctx, cfg.ProviderCatalogPath, updateInterval)
-	geo, policy, control := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
+	geo, policy := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
 	ingress := &gateway.Server{
 		Router: cfgGen, Access: policy, HTTPAddr: ":80", TLSAddr: ":443",
 		IdleTimeout: idleTimeout, MaxConnections: tlsMaxConnections,
@@ -103,7 +103,7 @@ func main() {
 		defer close(ddnsDone)
 		exitMgr.MonitorWireguardDDNS(ctx, ddnsInterval)
 	}()
-	accessAPI := api.NewAccessHandler(policy, geo, control, ingress)
+	accessAPI := api.NewAccessHandler(policy, geo, ingress)
 	server := api.NewServer(cfg, exitMgr, subMgr, cfgGen, ingress, accessAPI)
 	listenErr := make(chan error, 1)
 	go func() { listenErr <- server.Listen(addr) }()
@@ -127,7 +127,7 @@ func main() {
 	}
 }
 
-func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*accesscontrol.GeoIP, *accesscontrol.Manager, *accesscontrol.ControlD) {
+func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*accesscontrol.GeoIP, *accesscontrol.Manager) {
 	reload, err := time.ParseDuration(cfg.GeoIPReloadInterval)
 	if err != nil || reload <= 0 {
 		log.Fatal("GEOIP_RELOAD_INTERVAL must be a positive duration")
@@ -136,7 +136,11 @@ func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*a
 	if err != nil || maxAge <= 0 {
 		log.Fatal("GEOIP_MAX_AGE must be a positive duration")
 	}
-	geo := accesscontrol.NewGeoIP(cfg.GeoIPPath, maxAge)
+	autoUpdate, err := strconv.ParseBool(cfg.GeoIPAutoUpdate)
+	if err != nil {
+		log.Fatal("GEOIP_AUTO_UPDATE must be true or false")
+	}
+	geo := accesscontrol.NewGeoIP(cfg.GeoIPPath, maxAge, autoUpdate)
 	if err := geo.Reload(); err != nil {
 		log.Printf("Load country database: %v", err)
 	}
@@ -155,17 +159,5 @@ func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*a
 		log.Print("Warning: source access control is disabled for public forwarding")
 	}
 
-	token := cfg.ControlDToken
-	if cfg.ControlDTokenFile != "" {
-		token = ""
-		data, err := os.ReadFile(cfg.ControlDTokenFile)
-		if err != nil {
-			log.Print("Control D token file is unreadable")
-		} else {
-			token = string(data)
-		}
-	}
-	control := accesscontrol.NewControlD(policy, token)
-	go control.Run(ctx)
-	return geo, policy, control
+	return geo, policy
 }

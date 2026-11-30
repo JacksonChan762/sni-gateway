@@ -24,15 +24,14 @@ func (accessTestStore) LoadOrCreate(_ context.Context, state accesscontrol.State
 
 func (accessTestStore) Save(context.Context, uint64, accesscontrol.State) error { return nil }
 
-func TestAccessControlRequiresJWTAndNeverReturnsCredentials(t *testing.T) {
-	const secret = "provider-token-value"
+func TestAccessControlRequiresJWT(t *testing.T) {
 	cfg := &config.Config{JWTSecret: "test-signing-secret"}
 	manager, err := accesscontrol.New(context.Background(), accessTestStore{}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ingress := &gateway.Server{Access: manager}
-	handler := NewAccessHandler(manager, accesscontrol.NewGeoIP("", time.Hour), accesscontrol.NewControlD(manager, secret), ingress)
+	handler := NewAccessHandler(manager, accesscontrol.NewGeoIP("", time.Hour), ingress)
 	server := NewServer(cfg, nil, nil, nil, ingress, handler)
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"exp": time.Now().Add(time.Minute).Unix()})
 	signed, err := token.SignedString([]byte(cfg.JWTSecret))
@@ -59,10 +58,6 @@ func TestAccessControlRequiresJWTAndNeverReturnsCredentials(t *testing.T) {
 			if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
 				t.Fatal(err)
 			}
-			encoded, _ := json.Marshal(result)
-			if strings.Contains(string(encoded), secret) {
-				t.Fatal("API exposed token")
-			}
 		}
 		return result
 	}
@@ -83,16 +78,16 @@ func TestAccessControlRequiresJWTAndNeverReturnsCredentials(t *testing.T) {
 		t.Fatalf("saved mode = %v", result["mode"])
 	}
 	request("PUT", "", string(update), true, http.StatusConflict)
-	request("PUT", "", `{"revision":2,"settings":{"country_filter":{"enabled":false},"control_d":{"enabled":false,"timeout_seconds":2,"refresh_interval_seconds":60}}}`, true, http.StatusBadRequest)
+	request("PUT", "", `{"revision":2,"settings":{"country_filter":{"enabled":false}}}`, true, http.StatusBadRequest)
 	if result := request("POST", "/preview", `{"ip":"::ffff:192.0.2.5"}`, true, http.StatusOK); result["allowed"] != true {
 		t.Fatalf("manual policy preview = %+v", result)
 	}
-	controlDOnly := `{"revision":2,"settings":{"enabled":true,"manual_ip_allowlist_enabled":false,"manual_ip_allowlist":[{"network":"192.0.2.5"}],"country_filter":{"enabled":false},"control_d":{"enabled":true,"endpoint_ids":["chosen"],"timeout_seconds":2,"refresh_interval_seconds":60}}}`
-	result := request("PUT", "", controlDOnly, true, http.StatusOK)
+	countryOnly := `{"revision":2,"settings":{"enabled":true,"manual_ip_allowlist_enabled":false,"manual_ip_allowlist":[{"network":"192.0.2.5"}],"country_filter":{"enabled":true,"standalone":true},"allowed_countries":["HK"]}}`
+	result := request("PUT", "", countryOnly, true, http.StatusOK)
 	if settings, ok := result["settings"].(map[string]any); !ok || settings["manual_ip_allowlist_enabled"] != false {
 		t.Fatalf("allowlist toggle missing from saved policy: %+v", result)
 	}
 	if preview := request("POST", "/preview", `{"ip":"192.0.2.5"}`, true, http.StatusOK); preview["allowed"] != false {
-		t.Fatalf("Control D-only policy preview = %+v", preview)
+		t.Fatalf("country-only policy without GeoIP preview = %+v", preview)
 	}
 }

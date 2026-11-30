@@ -17,6 +17,7 @@ const maxGeoIPFile = 64 << 20
 
 type GeoStatus struct {
 	State      string     `json:"state"`
+	AutoUpdate bool       `json:"auto_update"`
 	BuiltAt    *time.Time `json:"built_at,omitempty"`
 	AgeSeconds int64      `json:"age_seconds"`
 }
@@ -32,11 +33,12 @@ type geoSnapshot struct {
 type GeoIP struct {
 	path   string
 	maxAge time.Duration
+	autoUpdate bool
 	active atomic.Pointer[geoSnapshot]
 }
 
-func NewGeoIP(path string, maxAge time.Duration) *GeoIP {
-	return &GeoIP{path: path, maxAge: maxAge}
+func NewGeoIP(path string, maxAge time.Duration, autoUpdate ...bool) *GeoIP {
+	return &GeoIP{path: path, maxAge: maxAge, autoUpdate: len(autoUpdate) > 0 && autoUpdate[0]}
 }
 
 func (g *GeoIP) Reload() error {
@@ -93,16 +95,39 @@ func (g *GeoIP) Run(ctx context.Context, interval time.Duration) {
 	if g.path == "" || interval <= 0 {
 		return
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	client := geoHTTPClient()
+	// Initial download is asynchronous; management stays available.
+	var checkedMonth string
 	for {
+		wait := interval
+		if err := g.Reload(); err != nil {
+			log.Printf("Reload country database: %v", err)
+		}
+		if g.autoUpdate {
+			now := time.Now().UTC()
+			month := now.Format("2006-01")
+			active := g.active.Load()
+			if active != nil && now.Before(active.expires) && active.builtAt.Format("2006-01") == month {
+				checkedMonth = month
+			}
+			if checkedMonth != month || active == nil || !now.Before(active.expires) {
+				downloadedMonth, err := g.update(ctx, client, geoDownloadBase, now)
+				if err != nil {
+					if ctx.Err() == nil {
+						log.Printf("Update country database: %v", err)
+					}
+					wait = min(interval, 15*time.Minute)
+				} else if downloadedMonth == month {
+					checkedMonth = month
+				}
+			}
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
-			if err := g.Reload(); err != nil {
-				log.Printf("Reload country database: %v", err)
-			}
+		case <-timer.C:
 		}
 	}
 }
@@ -125,14 +150,14 @@ func (g *GeoIP) Country(ip netip.Addr) string {
 
 func (g *GeoIP) Status() GeoStatus {
 	if g.path == "" {
-		return GeoStatus{State: "not_configured"}
+		return GeoStatus{State: "not_configured", AutoUpdate: g.autoUpdate}
 	}
 	active := g.active.Load()
 	if active == nil {
-		return GeoStatus{State: "unavailable"}
+		return GeoStatus{State: "unavailable", AutoUpdate: g.autoUpdate}
 	}
 	now := time.Now()
-	status := GeoStatus{State: "ready", BuiltAt: &active.builtAt, AgeSeconds: max(0, int64(now.Sub(active.builtAt)/time.Second))}
+	status := GeoStatus{State: "ready", AutoUpdate: g.autoUpdate, BuiltAt: &active.builtAt, AgeSeconds: max(0, int64(now.Sub(active.builtAt)/time.Second))}
 	if !now.Before(active.expires) {
 		status.State = "stale"
 	}

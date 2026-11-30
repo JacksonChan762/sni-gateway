@@ -68,18 +68,11 @@ func (m *Manager) publish(state State, p *policy) {
 
 func (m *Manager) State() State { return cloneState(m.active.Load().state) }
 
-func (m *Manager) ControlDConfig() ControlDSettings {
-	control := m.active.Load().state.Settings.ControlD
-	control.EndpointIDs = slices.Clone(control.EndpointIDs)
-	return control
-}
-
 func cloneState(state State) State {
 	manualEnabled := state.Settings.manualAllowlistEnabled()
 	state.Settings.ManualIPAllowlistEnabled = &manualEnabled
 	state.Settings.Manual = slices.Clone(state.Settings.Manual)
 	state.Settings.AllowedCountries = slices.Clone(state.Settings.AllowedCountries)
-	state.Settings.ControlD.EndpointIDs = slices.Clone(state.Settings.ControlD.EndpointIDs)
 	return state
 }
 
@@ -99,8 +92,9 @@ func (m *Manager) Update(ctx context.Context, expected uint64, settings Settings
 		return State{}, err
 	}
 	hasManualEntries := p.settings.manualAllowlistEnabled() && len(p.settings.Manual) > 0
-	if !state.Settings.Enabled && p.settings.Enabled && !hasManualEntries && !p.settings.ControlD.Enabled {
-		return State{}, invalid("enable the manual allowlist with an IP or CIDR, or select a Control D endpoint and enable checks")
+	hasCountryOnly := !p.settings.manualAllowlistEnabled() && p.settings.CountryFilter.Enabled && p.settings.CountryFilter.Standalone && len(p.settings.AllowedCountries) > 0
+	if !state.Settings.Enabled && p.settings.Enabled && !hasManualEntries && !hasCountryOnly {
+		return State{}, invalid("enable the manual allowlist with an IP or CIDR, or explicitly enable country-only access with a country")
 	}
 	state.Settings = p.settings
 	state.Revision++

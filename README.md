@@ -47,7 +47,7 @@ Run from the repository checkout:
 ./sni-gateway.sh install
 ```
 
-The installer creates a private `.env` with random admin credentials and blank optional Control D settings when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
+The installer creates a private `.env` with random admin credentials and automatic country database updates when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
 
 Open `http://127.0.0.1:8080` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`. For a remote server, forward the admin port over SSH:
 
@@ -92,16 +92,9 @@ The gateway checks the direct source IP on HTTP and TLS before applying the publ
 
 [Setup, upgrades and troubleshooting](docs/ACCESS-CONTROL.md)
 
-### Control D diagnostics
+### Country database and authorization
 
-1. For a new installation, run `./sni-gateway.sh install` to create the private `.env`. When upgrading, use the existing deployment's `.env`.
-2. Create a read-only token in Control D and set `CONTROL_D_API_TOKEN` in `.env`. If using a mounted Docker secret, set `CONTROL_D_API_TOKEN_FILE` to its path inside the backend container. The file takes precedence. If upgrading to this version, run `./sni-gateway.sh update --apply`. If this version is already running, apply token changes with `docker compose up -d --force-recreate --wait backend`.
-3. Open **Access Control → Control D** and click **Test token and load endpoints**. Select the endpoints to monitor, enable periodic checks, and save. Use **Check next endpoint now** to check one endpoint immediately.
-4. Keep **Enforce access control** enabled. Turn off **Use manual IP allowlist** or **Enable source-country filtering** independently and save. Turning either option back on restores its saved entries.
-
-**With enforcement on and only Control D checks enabled, public forwarding is blocked.** Control D currently provides diagnostics because its Known IPs API lacks documented per-IP authorization and activity timestamps. The admin page remains available.
-
-Once verified Control D grants are supported, a valid grant will pass the source check without a manual IP entry or a country match. A published destination rule will still be required. [Source policy for verified Control D grants](docs/ACCESS-CONTROL.md#source-policy-for-verified-control-d-grants)
+The backend automatically downloads and updates DB-IP Country Lite without an extra container. Use IP-only, IP and country, or explicitly opt into country-only access. Country-only access is not private authentication and may violate your VPS provider policy. Existing policies are not automatically broadened during upgrade.
 
 ## Configuration
 
@@ -114,8 +107,9 @@ Edit `.env` before installing or applying an update:
 | `JWT_SECRET` | Randomly generated on first install |
 | `TLS_IDLE_TIMEOUT` | `5m`; closes TLS connections after no traffic in either direction |
 | `TLS_MAX_CONNECTIONS` | `2048`; maximum simultaneous TCP/TLS connections across all exits |
-| `CONTROL_D_API_TOKEN` | Optional read-only token for endpoint diagnostics |
-| `CONTROL_D_API_TOKEN_FILE` | Optional path inside the backend container to a mounted token file |
+| `GEOIP_AUTO_UPDATE` | `true`; download and update the country database automatically |
+| `GEOIP_RELOAD_INTERVAL` | `24h` |
+| `GEOIP_MAX_AGE` | `1080h` (45 days) |
 | `EXIT_RESTART_CRON` | `@every 12h`; use `disabled` to turn off scheduled exit restarts |
 | `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`; set to `0` to disable automatic recovery after DNS changes |
 | `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |

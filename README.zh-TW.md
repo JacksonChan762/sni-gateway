@@ -47,7 +47,7 @@ Docker 會建置後端與前端。只有在主機進行本機開發時，才需�
 ./sni-gateway.sh install
 ```
 
-若尚無 `.env`，安裝程式會建立權限受限的檔案、產生隨機管理員認證資料，並加入可留空的 Control D 設定。接著會建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
+若尚無 `.env`，安裝程式會建立權限受限的檔案、產生隨機管理員認證資料，並啟用國家資料庫自動更新。接著會建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
 
 開啟 `http://127.0.0.1:8080`，使用 `.env` 中的 `ADMIN_USERNAME` 與 `ADMIN_PASSWORD` 登入。遠端主機可使用 SSH 轉送管理連接埠：
 
@@ -94,16 +94,9 @@ Endpoint = vpn.example.com:51820
 
 [設定、升級與疑難排解（英文）](docs/ACCESS-CONTROL.md)
 
-### Control D 唯讀診斷
+### 國家資料庫與授權
 
-1. 全新安裝先執行 `./sni-gateway.sh install`，讓安裝程式產生私人 `.env`。升級時使用部署目錄原有的 `.env`。
-2. 在 Control D 建立唯讀 token，填入 `.env` 的 `CONTROL_D_API_TOKEN`。若使用掛載的 Docker secret，將 `CONTROL_D_API_TOKEN_FILE` 設為後端容器內的檔案路徑，系統會優先讀取該檔案。若正要升級到此版本，執行 `./sni-gateway.sh update --apply`。若已在執行此版本，執行 `docker compose up -d --force-recreate --wait backend` 重新載入 token。
-3. 開啟 **Access Control → Control D**，按 **Test token and load endpoints**。選取要監控的端點，啟用定期檢查並儲存。也可以按 **Check next endpoint now** 立即檢查一個端點。
-4. 保持 **Enforce access control** 啟用。可分別關閉 **Use manual IP allowlist** 或 **Enable source-country filtering**，再儲存。重新開啟時，會繼續使用原先儲存的清單。
-
-**若保持來源存取控制啟用，並只開啟 Control D 檢查，閘道會阻擋公開轉送。** 官方 Known IPs API 未記載個別 IP 的授權狀態與活動時間，因此 Control D 目前提供唯讀診斷。管理頁仍可使用。
-
-未來支援可驗證的 Control D 授權後，有效的授權可直接通過來源檢查，免填手動 IP 清單，也免比對國家。目的網域仍須符合已發布的路由規則。[Control D 來源授權規則（英文）](docs/ACCESS-CONTROL.md#source-policy-for-verified-control-d-grants)
+後端會自動下載並更新 DB-IP Country Lite，無需額外容器。支援 IP 限制、IP 與國家同時限制、以及明確啟用僅國家授權。僅國家授權並非私人身分驗證，可能不符合 VPS 供應商規則。現有政策升級時不會自動擴大授權。
 
 ## 設定
 
@@ -116,8 +109,9 @@ Endpoint = vpn.example.com:51820
 | `JWT_SECRET` | 首次安裝隨機產生 |
 | `TLS_IDLE_TIMEOUT` | `5m`；雙向都沒有流量達此時間後關閉 TLS 連線 |
 | `TLS_MAX_CONNECTIONS` | `2048`，所有出口共用的同時 TCP/TLS 連線上限 |
-| `CONTROL_D_API_TOKEN` | 選填，用於端點診斷的唯讀 token |
-| `CONTROL_D_API_TOKEN_FILE` | 選填，後端容器內掛載的 token 檔案路徑 |
+| `GEOIP_AUTO_UPDATE` | `true`，自動下載及更新國家資料庫 |
+| `GEOIP_RELOAD_INTERVAL` | `24h` |
+| `GEOIP_MAX_AGE` | `1080h`（45 日） |
 | `EXIT_RESTART_CRON` | `@every 12h`；設為 `disabled` 可停用定期重啟出口 |
 | `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`，設為 `0` 可停用 DNS 換址後的自動重連 |
 | `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |

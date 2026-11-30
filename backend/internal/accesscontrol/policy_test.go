@@ -132,9 +132,12 @@ func TestFreshAndLegacyDefaults(t *testing.T) {
 	}
 }
 
-func TestControlDOnlyConfigurationFailsClosed(t *testing.T) {
+func TestExplicitCountryOnlyPolicy(t *testing.T) {
 	ctx := context.Background()
-	m, err := New(ctx, &testStore{}, false, nil)
+	hk := netip.MustParseAddr("192.0.2.1")
+	us := netip.MustParseAddr("192.0.2.2")
+	geo := countryMap{hk: "HK", us: "US"}
+	m, err := New(ctx, &testStore{}, false, geo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,18 +145,20 @@ func TestControlDOnlyConfigurationFailsClosed(t *testing.T) {
 	settings.Enabled = true
 	manualEnabled := false
 	settings.ManualIPAllowlistEnabled = &manualEnabled
-	settings.ControlD.Enabled = true
-	settings.ControlD.EndpointIDs = []string{"chosen"}
+	settings.CountryFilter.Enabled = true
+	settings.AllowedCountries = []string{"HK"}
+	legacy, err := compile(settings)
+	if err != nil || legacy.decide(hk, geo).Allowed {
+		t.Fatal("legacy country-only configuration must remain blocked")
+	}
+	settings.CountryFilter.Standalone = true
 	state, err := m.Update(ctx, m.State().Revision, settings)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !m.Allowed(hk) || m.Allowed(us) || m.Allowed(netip.MustParseAddr("2001:db8::1")) {
+		t.Fatalf("unexpected country-only policy: %+v, %v", state, err)
 	}
-	if state.Mode() != "protected" || state.Settings.CountryFilter.Enabled {
-		t.Fatalf("unexpected Control D-only state: %+v", state)
-	}
-	preview := m.Preview(netip.MustParseAddr("192.0.2.1"))
-	if preview.Allowed || preview.Reason != "manual_allowlist_disabled" {
-		t.Fatalf("Control D diagnostics granted access: %+v", preview)
+	p, err := compile(settings)
+	if err != nil || p.decide(hk, nil).Allowed {
+		t.Fatal("country-only policy must fail closed without a database")
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 )
 
 const maxManualEntries = 2048
-const maxEndpoints = 256
 
 var ErrInvalidSettings = errors.New("invalid access-control settings")
 
@@ -20,13 +19,8 @@ type ManualEntry struct {
 
 type CountryFilter struct {
 	Enabled bool `json:"enabled"`
-}
-
-type ControlDSettings struct {
-	Enabled     bool     `json:"enabled"`
-	EndpointIDs []string `json:"endpoint_ids"`
-	Timeout     int      `json:"timeout_seconds"`
-	Refresh     int      `json:"refresh_interval_seconds"`
+	// Standalone must be explicitly enabled; legacy policies never broaden access.
+	Standalone bool `json:"standalone,omitempty"`
 }
 
 type Settings struct {
@@ -35,7 +29,6 @@ type Settings struct {
 	Manual                   []ManualEntry    `json:"manual_ip_allowlist"`
 	CountryFilter            CountryFilter    `json:"country_filter"`
 	AllowedCountries         []string         `json:"allowed_countries"`
-	ControlD                 ControlDSettings `json:"control_d"`
 }
 
 // Policies saved before the toggle was added already enforce their manual entries.
@@ -47,7 +40,6 @@ func DefaultSettings() Settings {
 	return Settings{
 		Manual:           []ManualEntry{},
 		AllowedCountries: []string{},
-		ControlD:         ControlDSettings{EndpointIDs: []string{}, Timeout: 2, Refresh: 60},
 	}
 }
 
@@ -85,6 +77,9 @@ func compile(settings Settings) (*policy, error) {
 	manualEnabled := settings.manualAllowlistEnabled()
 	canonical.ManualIPAllowlistEnabled = &manualEnabled
 	canonical.CountryFilter = settings.CountryFilter
+	if !canonical.CountryFilter.Enabled || manualEnabled {
+		canonical.CountryFilter.Standalone = false
+	}
 	p := &policy{
 		settings: canonical, exact: make(map[netip.Addr]struct{}),
 		prefixes: make(map[netip.Prefix]struct{}), countries: make(map[string]struct{}),
@@ -128,43 +123,7 @@ func compile(settings Settings) (*policy, error) {
 		}
 	}
 	slices.Sort(p.settings.AllowedCountries)
-	control, err := normalizeControlD(settings.ControlD)
-	if err != nil {
-		return nil, err
-	}
-	p.settings.ControlD = control
 	return p, nil
-}
-
-func normalizeControlD(control ControlDSettings) (ControlDSettings, error) {
-	if control.Timeout < 1 || control.Timeout > 10 || control.Refresh < 60 || control.Refresh > 3600 {
-		return control, invalid("Control D timeout must be 1–10 seconds and refresh interval must be 60–3600 seconds")
-	}
-	if len(control.EndpointIDs) > maxEndpoints {
-		return control, invalid("select at most %d Control D endpoints", maxEndpoints)
-	}
-	ids := make([]string, 0, len(control.EndpointIDs))
-	for _, raw := range control.EndpointIDs {
-		id := strings.TrimSpace(raw)
-		if !validEndpointID(id) {
-			return control, invalid("invalid Control D endpoint ID")
-		}
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	if control.Enabled && len(ids) == 0 {
-		return control, invalid("select at least one Control D endpoint")
-	}
-	slices.Sort(ids)
-	control.EndpointIDs = ids
-	return control, nil
-}
-
-func validEndpointID(id string) bool {
-	return len(id) > 0 && len(id) <= 128 && strings.IndexFunc(id, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-	}) == -1
 }
 
 func parseNetwork(value string) (netip.Prefix, error) {
@@ -204,7 +163,9 @@ func (p *policy) decide(ip netip.Addr, geo countryLookup) Decision {
 	if !ip.IsValid() || ip.Zone() != "" {
 		return Decision{Reason: "invalid_ip"}
 	}
-	if !p.settings.manualAllowlistEnabled() {
+	manualEnabled := p.settings.manualAllowlistEnabled()
+	countryOnly := p.settings.CountryFilter.Enabled && p.settings.CountryFilter.Standalone && !manualEnabled
+	if !manualEnabled && !countryOnly {
 		return Decision{Reason: "manual_allowlist_disabled"}
 	}
 	ip = ip.Unmap()
@@ -217,6 +178,11 @@ func (p *policy) decide(ip netip.Addr, geo countryLookup) Decision {
 			result.Reason = "country_denied"
 			return result
 		}
+	}
+	if countryOnly {
+		result.Allowed = true
+		result.Reason = "country_allowlist"
+		return result
 	}
 	result.ManualMatch = p.manualMatch(ip)
 	if !result.ManualMatch {

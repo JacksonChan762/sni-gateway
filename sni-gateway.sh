@@ -32,7 +32,7 @@ require_docker_compose() {
 
 print_access_control_notes() {
   echo "Open Access Control in the admin UI to review the manual IP allowlist and country filter."
-  echo "Control D is diagnostics-only. Keep a manual IP or CIDR active for public forwarding with enforcement on."
+  echo "The country database updates automatically. Prefer trusted IPs; country-only access is not private authentication."
   echo "See docs/ACCESS-CONTROL.md for setup and upgrade steps."
 }
 
@@ -53,9 +53,8 @@ install_stack() {
       "$jwt_secret" "$admin_password" > "$temp_env"
     cat >> "$temp_env" <<'EOF'
 
-# Optional read-only Control D diagnostics.
-CONTROL_D_API_TOKEN=
-CONTROL_D_API_TOKEN_FILE=
+# Automatic country database download and update.
+GEOIP_AUTO_UPDATE=true
 EOF
     chmod 600 "$temp_env"
     mv -- "$temp_env" .env
