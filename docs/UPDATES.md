@@ -105,6 +105,8 @@ Open **Access Control**, configure trusted sources and enable enforcement. Recre
 
 The updater preserves the deployment's `.env`. To enable optional Control D diagnostics, configure a read-only token as described in the access-control guide. For token changes after the current revision has already been deployed, run `docker compose up -d --force-recreate --wait backend` to reload the credential.
 
+Review the manual IP allowlist and country switch after updating. Either can be turned off independently in the admin UI. Keep a manual IP or CIDR active if public forwarding should continue with enforcement on. Control D checks currently provide diagnostics only.
+
 [Access control setup and recovery](ACCESS-CONTROL.md)
 
 ## Failed updates and recovery

@@ -31,8 +31,9 @@ require_docker_compose() {
 }
 
 print_access_control_notes() {
-  echo "Open Access Control in the admin UI to review source access."
-  echo "For optional read-only Control D diagnostics, see docs/ACCESS-CONTROL.md."
+  echo "Open Access Control in the admin UI to review the manual IP allowlist and country filter."
+  echo "Control D is diagnostics-only. Keep a manual IP or CIDR active for public forwarding with enforcement on."
+  echo "See docs/ACCESS-CONTROL.md for setup and upgrade steps."
 }
 
 # Keep the update function parsed before Git can replace this file on disk.

@@ -83,6 +83,7 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('docs/ACCESS-CONTROL.md', result.stdout)
+        self.assertIn('Keep a manual IP or CIDR active', result.stdout)
         self.assertEqual(env_file.read_text(), env_content)
         self.assertNotIn(control_d_token, result.stdout + result.stderr)
         self.assertTrue((self.repo / 'new-file').exists())

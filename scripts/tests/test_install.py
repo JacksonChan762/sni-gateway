@@ -51,6 +51,7 @@ if [[ "$*" == 'compose up -d --build --remove-orphans --wait --wait-timeout 180'
         self.assertIn('\nCONTROL_D_API_TOKEN=\n', content)
         self.assertIn('\nCONTROL_D_API_TOKEN_FILE=\n', content)
         self.assertIn('docs/ACCESS-CONTROL.md', result.stdout)
+        self.assertIn('Keep a manual IP or CIDR active', result.stdout)
         self.assertNotIn(content.split('ADMIN_PASSWORD=')[1].splitlines()[0], result.stdout)
         calls = self.log.read_text().splitlines()
         self.assertEqual(calls[:4], [
