@@ -23,8 +23,8 @@ Docker Compose runs the backend and PostgreSQL. The backend serves the built Rea
 
 | Port | Purpose |
 | --- | --- |
-| Host TCP 80 | Redirect matched domains to HTTPS; unmatched domains return 404 |
-| Host TCP 443 | TLS passthrough using published SNI rules; unmatched names are closed |
+| Host TCP 80 | Redirect allowed sources with matched domains to HTTPS |
+| Host TCP 443 | TLS passthrough for allowed sources with published SNI rules |
 | `127.0.0.1:8080` | Admin UI and API |
 | Container TCP 1080 | Per-exit SOCKS listener on the private `vpn-net` network; not published on the host |
 
@@ -47,7 +47,7 @@ Run from the repository checkout:
 ./sni-gateway.sh install
 ```
 
-The installer creates a private `.env` with random admin credentials when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
+The installer creates a private `.env` with random admin credentials and automatic country database updates when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
 
 Open `http://127.0.0.1:8080` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`. For a remote server, forward the admin port over SSH:
 
@@ -60,10 +60,11 @@ Then open the same local URL. Keep `.env` and database backups private; they con
 ## Configure routing
 
 1. **Create an exit.** Select a built-in provider, country or city, and WireGuard or OpenVPN. Enter the credentials requested by the form. To use your own VPN server, choose **Custom configuration** and import a WireGuard `.conf` or a portable OpenVPN `.ovpn` profile with its required certificates and keys.
-2. **Check the exit.** Startup probes the public IP through the VPN. **Running** indicates that the probe succeeded; **Unhealthy** indicates failure. **Logs** shows runtime output, and **Check status** probes the current connection again.
+2. **Check the exit.** Startup probes the public IP through the VPN. **Running** indicates that the probe succeeded; **Unhealthy** indicates failure. **Check status** probes the current connection again. Managed sing-box exits suppress connection logging.
 3. **Add rules.** Map exact domains or domain suffixes to exits. Use **New folder** on the Rules page to organize manual rules, then choose a folder when adding or editing rules. You can filter by folder and search within it. Deleting a folder moves its rules to **Unfiled**.
 4. **Publish.** Validate and publish the saved rules from **Publish**. New connections immediately use the published table. Rollback restores the previous table. Subscription syncs can also publish updates.
-5. **Send client traffic to the gateway.** Configure client DNS or a hosts entry for the routed domains, then access them over HTTPS.
+5. **Enable Access Control.** Add the trusted public source IPs or CIDRs, enable enforcement, and save. New installations block forwarding until this step. See the [access-control guide](docs/ACCESS-CONTROL.md).
+6. **Send client traffic to the gateway.** Configure client DNS or a hosts entry for the routed domains, then access them over HTTPS.
 
 Provider credentials depend on the provider and protocol: OpenVPN may require service credentials and client certificates; WireGuard requires a private key and, where applicable, a tunnel address and preshared key. The UI shows the required fields.
 
@@ -85,6 +86,16 @@ The gateway checks active custom WireGuard hostname exits for DNS address change
 
 The import preserves `MTU` from `[Interface]` and `PersistentKeepalive` from `[Peer]`. Edit them under **Advanced settings**. An MTU suited to the path can help avoid fragmentation or stalls. Keepalive can keep a NAT mapping open during idle periods.
 
+## Access Control
+
+The gateway checks the direct source IP on HTTP and TLS before applying the published domain rules. Optional country filtering uses a local DB-IP Country Lite database. Existing deployments with published routes show an unprotected warning until enforcement is enabled.
+
+[Setup, upgrades and troubleshooting](docs/ACCESS-CONTROL.md)
+
+### Country database and authorization
+
+The backend automatically downloads and updates DB-IP Country Lite without an extra container. Use IP-only, IP and country, or explicitly opt into country-only access. Country-only access is not private authentication and may violate your VPS provider policy. Existing policies are not automatically broadened during upgrade.
+
 ## Configuration
 
 Edit `.env` before installing or applying an update:
@@ -96,6 +107,9 @@ Edit `.env` before installing or applying an update:
 | `JWT_SECRET` | Randomly generated on first install |
 | `TLS_IDLE_TIMEOUT` | `5m`; closes TLS connections after no traffic in either direction |
 | `TLS_MAX_CONNECTIONS` | `2048`; maximum simultaneous TCP/TLS connections across all exits |
+| `GEOIP_AUTO_UPDATE` | `true`; download and update the country database automatically |
+| `GEOIP_RELOAD_INTERVAL` | `24h` |
+| `GEOIP_MAX_AGE` | `1080h` (45 days) |
 | `EXIT_RESTART_CRON` | `@every 12h`; use `disabled` to turn off scheduled exit restarts |
 | `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`; set to `0` to disable automatic recovery after DNS changes |
 | `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |

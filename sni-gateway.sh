@@ -30,6 +30,12 @@ require_docker_compose() {
   docker compose version >/dev/null || { echo "Docker Compose v2 is required." >&2; return 1; }
 }
 
+print_access_control_notes() {
+  echo "Open Access Control in the admin UI to review the manual IP allowlist and country filter."
+  echo "The country database updates automatically. Prefer trusted IPs; country-only access is not private authentication."
+  echo "See docs/ACCESS-CONTROL.md for setup and upgrade steps."
+}
+
 # Keep the update function parsed before Git can replace this file on disk.
 install_stack() {
   require_docker_compose
@@ -45,6 +51,11 @@ install_stack() {
     temp_env="$(mktemp "$(pwd)/.env.XXXXXXXX")"
     printf 'JWT_SECRET=%s\nADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\nEXIT_RESTART_CRON="@every 12h"\n' \
       "$jwt_secret" "$admin_password" > "$temp_env"
+    cat >> "$temp_env" <<'EOF'
+
+# Automatic country database download and update.
+GEOIP_AUTO_UPDATE=true
+EOF
     chmod 600 "$temp_env"
     mv -- "$temp_env" .env
     temp_env=''
@@ -84,6 +95,7 @@ install_stack() {
   trap - EXIT
   echo "SNI Gateway is ready at http://127.0.0.1:8080"
   echo "Read ADMIN_PASSWORD from .env to sign in. Keep that file private."
+  print_access_control_notes
 }
 
 update_stack() {
@@ -139,6 +151,7 @@ update_stack() {
   printf '%s\n' "$target" > "$state"
   echo "Update complete: $target"
   echo "Database backup: $backup/database.dump"
+  print_access_control_notes
 }
 
 stop_legacy_exits() {

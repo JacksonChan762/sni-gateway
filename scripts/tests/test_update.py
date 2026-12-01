@@ -27,7 +27,7 @@ class UpdateTests(unittest.TestCase):
         image_source = self.remote / 'backend/internal/docker/singbox.go'
         image_source.parent.mkdir(parents=True)
         shutil.copy(SINGBOX_SOURCE, image_source)
-        (self.remote / '.gitignore').write_text('/backups/\n')
+        (self.remote / '.gitignore').write_text('/backups/\n/.env\n')
         self.run_cmd('git', '-C', str(self.remote), 'add', '.')
         self.run_cmd('git', '-C', str(self.remote), 'commit', '-m', 'initial')
         self.run_cmd('git', 'clone', str(self.remote), str(self.repo))
@@ -76,8 +76,16 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
 
     def test_success_backup_and_idempotence(self):
         self.advance()
+        env_file = self.repo / '.env'
+        control_d_token = 'test-control-d-token'
+        env_content = f'CONTROL_D_API_TOKEN={control_d_token}\n'
+        env_file.write_text(env_content)
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('docs/ACCESS-CONTROL.md', result.stdout)
+        self.assertIn('Keep a manual IP or CIDR active', result.stdout)
+        self.assertEqual(env_file.read_text(), env_content)
+        self.assertNotIn(control_d_token, result.stdout + result.stderr)
         self.assertTrue((self.repo / 'new-file').exists())
         self.assertTrue((self.repo / '.git/sni-deployed-revision').exists())
         backups = list((self.repo / 'backups').glob('*/database.dump'))

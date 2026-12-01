@@ -128,3 +128,33 @@ The published snapshot is separate from editable database rules and survives bac
 ## Dashboard statistics
 
 `GET /api/stats` returns dashboard counters and a `tls` object. `tls.active` counts admitted TCP/TLS connections, including ones still being established. `tls.limit` is the configured simultaneous connection limit. `tls.rejected` counts new connections closed because the limit was reached since the backend process started.
+
+## Access control
+
+These endpoints require an admin JWT. Responses use `Cache-Control: no-store`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/access-control` | Return policy, revision, effective mode, aggregate ingress decisions, GeoIP status. |
+| `PUT /api/access-control` | Validate and persist a complete policy, then activate it for new connections. |
+| `GET /api/access-control/countries` | List ISO 3166-1 alpha-2 codes. |
+| `POST /api/access-control/preview` | Evaluate the saved source policy for `{"ip":"203.0.113.10"}`, including local country lookup where available. |
+
+Pass the revision from the latest policy response. Stale writes return HTTP 409. Enable enforcement with an active manual IP or CIDR, or explicitly enable country-only access with `country_filter.standalone: true`, `country_filter.enabled: true`, `manual_ip_allowlist_enabled: false` and a nonempty country list. If both manual IP and country filtering are enabled, both must match. Empty or unavailable country data denies country-filtered traffic. Exact IPs and CIDRs are canonicalized; duplicates are rejected.
+
+Set `manual_ip_allowlist_enabled` to `false` to keep saved manual entries inactive. Omit the field to keep the current toggle value. Older saved policies default to using their manual entries.
+
+```json
+{
+  "revision": 1,
+  "settings": {
+    "enabled": true,
+    "manual_ip_allowlist_enabled": true,
+    "manual_ip_allowlist": [{"network": "203.0.113.10", "description": "Home"}],
+    "country_filter": {"enabled": false},
+    "allowed_countries": []
+  }
+}
+```
+
+Effective modes are `setup_required`, `protected`, and `unprotected`. The preview evaluates the source only. Actual forwarding also requires a published destination rule. See the [access-control guide](ACCESS-CONTROL.md).

@@ -231,3 +231,38 @@ export interface RouteMatch {
  exit?: { id: number; name: string; status: string }
 }
 export const testRoute = (host: string) => api.post<RouteMatch>('/rules/test', { host }).then(r => r.data)
+
+export interface AccessSettings {
+  enabled: boolean
+  manual_ip_allowlist_enabled?: boolean
+  manual_ip_allowlist: { network: string; description: string }[]
+  country_filter: { enabled: boolean; standalone?: boolean }
+  allowed_countries: string[]
+}
+
+export interface AccessStatus {
+  revision: number
+  mode: 'setup_required' | 'protected' | 'unprotected'
+  settings: AccessSettings
+  counts: { allowed: number; denied: number }
+  geoip: {
+    state: 'not_configured' | 'unavailable' | 'stale' | 'ready'
+    built_at?: string
+    age_seconds: number
+    auto_update: boolean
+  }
+}
+
+
+export interface AccessDecision {
+  allowed: boolean
+  reason: string
+  country?: string
+}
+
+export const getAccessStatus = () => api.get<AccessStatus>('/access-control').then(r => r.data)
+export const saveAccessSettings = (revision: number, settings: AccessSettings) =>
+  api.put<AccessStatus>('/access-control', { revision, settings }).then(r => r.data)
+export const getAccessCountries = () => api.get<string[]>('/access-control/countries').then(r => r.data)
+export const previewAccess = (ip: string) =>
+  api.post<AccessDecision>('/access-control/preview', { ip }).then(r => r.data)

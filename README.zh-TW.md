@@ -23,8 +23,8 @@ Docker Compose 執行後端與 PostgreSQL。後端提供建置完成的 React �
 
 | 連接埠 | 用途 |
 | --- | --- |
-| 主機 TCP 80 | 將符合規則的網域轉至 HTTPS；未符合規則時回傳 404 |
-| 主機 TCP 443 | 依已發布的 SNI 規則轉送 TLS；未符合規則時關閉連線 |
+| 主機 TCP 80 | 允許的來源與符合規則的網域會轉至 HTTPS |
+| 主機 TCP 443 | 允許的來源依已發布的 SNI 規則轉送 TLS |
 | `127.0.0.1:8080` | 管理介面與 API |
 | 容器 TCP 1080 | 各出口在私有 `vpn-net` 網路上的 SOCKS 入口，不對主機公開 |
 
@@ -47,7 +47,7 @@ Docker 會建置後端與前端。只有在主機進行本機開發時，才需�
 ./sni-gateway.sh install
 ```
 
-若尚無 `.env`，安裝程式會建立權限受限的檔案並產生隨機管理員認證資料，接著建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
+若尚無 `.env`，安裝程式會建立權限受限的檔案、產生隨機管理員認證資料，並啟用國家資料庫自動更新。接著會建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
 
 開啟 `http://127.0.0.1:8080`，使用 `.env` 中的 `ADMIN_USERNAME` 與 `ADMIN_PASSWORD` 登入。遠端主機可使用 SSH 轉送管理連接埠：
 
@@ -60,10 +60,11 @@ ssh -L 8080:127.0.0.1:8080 user@gateway-host
 ## 設定路由
 
 1. **建立出口。** 選擇內建供應商、國家或城市，以及 WireGuard 或 OpenVPN，再填入畫面要求的認證資料。使用自己的 VPN 伺服器時，選擇 **Custom configuration**，匯入 WireGuard `.conf`，或包含必要憑證與金鑰的可攜式 OpenVPN `.ovpn` 設定。
-2. **確認出口。** 啟動時會透過 VPN 探測公網 IP。**Running** 表示探測成功；**Unhealthy** 表示失敗。**Logs** 可查看執行日誌，**Check status** 會重新探測目前連線。
+2. **確認出口。** 啟動時會透過 VPN 探測公網 IP。**Running** 表示探測成功；**Unhealthy** 表示失敗。**Check status** 會重新探測目前連線。受管理的 sing-box 出口會停用連線日誌。
 3. **新增規則。** 將精確網域或網域尾碼對應至出口。在 **Rules** 按 **New folder** 建立資料夾，就能在新增或編輯手動規則時選擇歸檔位置，也可在指定資料夾內搜尋。刪除資料夾會把其中的規則移至 **Unfiled**。
 4. **發布。** 在**發布**頁驗證並發布已儲存的規則。新連線會立即使用已發布的路由表；回復功能可還原上一版。訂閱同步也能發布更新。
-5. **將用戶端流量送往閘道。** 設定用戶端 DNS 或 hosts，讓指定網域指向閘道，再以 HTTPS 存取。
+5. **啟用存取控制。** 前往 **Access Control** 新增信任的來源公網 IP 或 CIDR，勾選強制執行並儲存。全新安裝在完成此步驟前會阻擋轉送。
+6. **將用戶端流量送往閘道。** 設定用戶端 DNS 或 hosts，讓指定網域指向閘道，再以 HTTPS 存取。
 
 認證資料依供應商與協定而異：OpenVPN 可能需要服務專用帳密及用戶端憑證；WireGuard 需要私鑰，部分供應商還需要通道位址與預共享金鑰。介面會顯示必要欄位。
 
@@ -85,6 +86,18 @@ Endpoint = vpn.example.com:51820
 
 匯入時會保留 `[Interface]` 的 `MTU` 與 `[Peer]` 的 `PersistentKeepalive`，可在 **Advanced settings** 編輯。配合網路路徑的 MTU 可減少封包分段或傳輸停滯，Keepalive 可在閒置時維持 NAT 對應。
 
+## 存取控制
+
+閘道先檢查 HTTP 和 TLS 連線的直接來源 IP，再比對已發布的網域規則。可選擇使用本機 DB-IP Country Lite 資料庫篩選來源國家或地區。啟用國家篩選後，資料庫缺失、過期或查無國家都會拒絕連線。
+
+已有發布路由的部署可保留原本的轉送行為，介面會顯示未受保護的警告。請在 **Access Control** 設定信任來源並啟用強制執行。升級後請重啟使用中的 VPN 出口以載入目的位址限制。管理介面仍可透過主機的 `127.0.0.1:8080` 存取。
+
+[設定、升級與疑難排解（英文）](docs/ACCESS-CONTROL.md)
+
+### 國家資料庫與授權
+
+後端會自動下載並更新 DB-IP Country Lite，無需額外容器。支援 IP 限制、IP 與國家同時限制、以及明確啟用僅國家授權。僅國家授權並非私人身分驗證，可能不符合 VPS 供應商規則。現有政策升級時不會自動擴大授權。
+
 ## 設定
 
 在安裝或套用更新前編輯 `.env`：
@@ -96,6 +109,9 @@ Endpoint = vpn.example.com:51820
 | `JWT_SECRET` | 首次安裝隨機產生 |
 | `TLS_IDLE_TIMEOUT` | `5m`；雙向都沒有流量達此時間後關閉 TLS 連線 |
 | `TLS_MAX_CONNECTIONS` | `2048`，所有出口共用的同時 TCP/TLS 連線上限 |
+| `GEOIP_AUTO_UPDATE` | `true`，自動下載及更新國家資料庫 |
+| `GEOIP_RELOAD_INTERVAL` | `24h` |
+| `GEOIP_MAX_AGE` | `1080h`（45 日） |
 | `EXIT_RESTART_CRON` | `@every 12h`；設為 `disabled` 可停用定期重啟出口 |
 | `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`，設為 `0` 可停用 DNS 換址後的自動重連 |
 | `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |

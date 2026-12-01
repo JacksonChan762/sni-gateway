@@ -205,6 +205,11 @@ func (p *RoutePublisher) ExitName(host string) string {
 	return p.active.Load().ExitName(host)
 }
 
+func (p *RoutePublisher) HasPublishedRoutes() bool {
+	table := p.active.Load()
+	return len(table.exact) > 0 || len(table.suffix) > 0
+}
+
 func (p *RoutePublisher) InvalidatePending() {
 	p.mu.Lock()
 	p.pendingUntil = time.Time{}

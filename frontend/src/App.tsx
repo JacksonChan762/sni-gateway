@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
-  LayoutDashboard, ListFilter, Rss, Globe, Upload, Menu, X, LogOut, User,
+  LayoutDashboard, ListFilter, Rss, Globe, Upload, Menu, X, LogOut, User, Shield,
 } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
 import Dashboard from './pages/Dashboard'
@@ -10,6 +10,7 @@ import Subscriptions from './pages/Subscriptions'
 import Exits from './pages/Exits'
 import Publish from './pages/Publish'
 import Login from './pages/Login'
+import AccessControl from './pages/AccessControl'
 import { ToastProvider } from './components/Toast'
 import { clearAuth, loadAuth, saveAuth, type AuthState } from './auth'
 
@@ -25,6 +26,7 @@ const navItems = [
   { to: '/rules', label: 'Rules', icon: ListFilter },
   { to: '/subscriptions', label: 'Subscriptions', icon: Rss },
   { to: '/publish', label: 'Publish', icon: Upload },
+  { to: '/access-control', label: 'Access Control', icon: Shield },
 ]
 
 function Sidebar({ username, onLogout, onNavigate, onClose }: {
@@ -141,6 +143,7 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
               <Route path="/rules" element={<Rules />} />
               <Route path="/subscriptions" element={<Subscriptions />} />
               <Route path="/publish" element={<Publish />} />
+              <Route path="/access-control" element={<AccessControl />} />
             </Routes>
           </div>
         </main>

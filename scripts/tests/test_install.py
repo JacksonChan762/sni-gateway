@@ -48,6 +48,10 @@ if [[ "$*" == 'compose up -d --build --remove-orphans --wait --wait-timeout 180'
         self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
         self.assertRegex(content, r'JWT_SECRET=[0-9a-f]{64}\n')
         self.assertRegex(content, r'ADMIN_PASSWORD=[0-9a-f]{48}\n')
+        self.assertIn('\nGEOIP_AUTO_UPDATE=true\n', content)
+        self.assertNotIn('CONTROL_D_API_TOKEN', content)
+        self.assertIn('docs/ACCESS-CONTROL.md', result.stdout)
+        self.assertIn('Keep a manual IP or CIDR active', result.stdout)
         self.assertNotIn(content.split('ADMIN_PASSWORD=')[1].splitlines()[0], result.stdout)
         calls = self.log.read_text().splitlines()
         self.assertEqual(calls[:4], [
@@ -60,10 +64,14 @@ if [[ "$*" == 'compose up -d --build --remove-orphans --wait --wait-timeout 180'
         self.assertIn('UPDATE exits SET status', calls[5])
 
     def test_existing_credentials_are_preserved(self):
-        content = 'JWT_SECRET=' + 'x' * 40 + '\nADMIN_PASSWORD=' + 'y' * 20 + '\n'
+        control_d_token = 'test-control-d-token'
+        content = ('JWT_SECRET=' + 'x' * 40 + '\nADMIN_PASSWORD=' + 'y' * 20 +
+                   '\nCONTROL_D_API_TOKEN=' + control_d_token + '\n')
         (self.repo / '.env').write_text(content)
-        self.assertEqual(self.install().returncode, 0)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.repo / '.env').read_text(), content)
+        self.assertNotIn(control_d_token, result.stdout + result.stderr)
 
     def test_install_uses_image_from_backend_source(self):
         image_source = self.repo / 'backend/internal/docker/singbox.go'

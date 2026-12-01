@@ -26,6 +26,7 @@ COPY --from=frontend /build/backend/public/ ./public/
 COPY LICENSE THIRD_PARTY_NOTICES.md ./licenses/
 COPY backend/internal/catalog/data/LICENSE.gluetun-servers ./licenses/
 COPY backend/internal/provider/data/LICENSE.gluetun ./licenses/
+COPY backend/licenses/LICENSE.maxminddb-golang ./licenses/
 
 EXPOSE 80 443 8080
 CMD ["./sni-gateway"]

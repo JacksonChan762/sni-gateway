@@ -97,6 +97,16 @@ journalctl -u sni-gateway-update.service -n 100
 sudo systemctl disable --now sni-gateway-update.timer
 ```
 
+## Access control upgrade
+
+Before updating to the access-control release, restrict public ports while you configure the new policy. The base Compose file publishes IPv4 forwarding ports. On hosts with Docker IPv6 and an IPv6 firewall, set `COMPOSE_FILE=docker-compose.yml:deploy/compose.ipv6.yml` in `.env` to publish native IPv6 as well. If Compose reports that `sni-net` needs to be recreated, schedule a maintenance window and recreate the Compose network while retaining the existing PostgreSQL and published-route volumes. Keep the same Compose project name.
+
+Open **Access Control**, configure trusted sources and enable enforcement. Recreate each running VPN exit by using **Restart** in the UI, then verify client source addresses and routed traffic over each enabled IP family. Route rollback does not roll back access policy. Older application versions do not enforce this policy, so restrict public ports before rolling back to one.
+
+The updater preserves the deployment's `.env`. The backend no longer uses legacy provider diagnostic tokens; remove unused credentials from your private environment if desired. The country database downloads automatically into the existing volume by default. Review Access Control after updating: use IP-only, IP and country, or explicitly enable country-only access. No existing policy is automatically broadened.
+
+[Access control setup and recovery](ACCESS-CONTROL.md)
+
 ## Failed updates and recovery
 
 Build failures leave running containers in place. Startup failures can leave a partially

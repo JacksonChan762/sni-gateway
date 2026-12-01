@@ -22,9 +22,10 @@ type Server struct {
 	login   *LoginHandler
 	cfg     *config.Config
 	ingress *gateway.Server
+	access  *AccessHandler
 }
 
-func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *services.SubscriptionManager, cfgGen services.Publisher, ingress *gateway.Server) *Server {
+func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *services.SubscriptionManager, cfgGen services.Publisher, ingress *gateway.Server, access *AccessHandler) *Server {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -50,6 +51,7 @@ func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *servic
 		login:   NewLoginHandler(cfg.JWTSecret, cfg.AdminUsername, cfg.AdminPassword),
 		cfg:     cfg,
 		ingress: ingress,
+		access:  access,
 	}
 
 	s.registerRoutes()
@@ -70,6 +72,9 @@ func (s *Server) registerRoutes() {
 
 	// Stats
 	api.Get("/stats", s.dashboardStats)
+	if s.access != nil {
+		s.access.register(api)
+	}
 
 	// Rules
 	api.Get("/rules", s.rules.List)

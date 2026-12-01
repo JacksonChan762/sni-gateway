@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { getStats, getExits, getApiError, type Stats } from '../api/client'
+import { getStats, getExits, getApiError, getAccessStatus, type Stats } from '../api/client'
 import {
   Globe, ListFilter, Rss, Activity, CheckCircle, XCircle,
   AlertCircle, RotateCcw, ArrowRight,
@@ -7,6 +7,7 @@ import {
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import PublishStatusNotice from '../components/PublishStatusNotice'
+import { AccessBanner, accessStatusKey } from './AccessControl'
 
 function StatusDot({ status }: { status: string }) {
   if (status === 'running') return <span className="status-dot-running" />
@@ -79,6 +80,9 @@ export default function Dashboard() {
     queryFn: getExits,
     refetchInterval: autoRefresh ? 15_000 : false,
   })
+  const { data: access, refetch: refreshAccess } = useQuery({
+    queryKey: accessStatusKey, queryFn: getAccessStatus, refetchInterval: autoRefresh ? 15_000 : false,
+  })
   const tls = stats?.tls
   const unhealthyExits = exits?.filter(exit => exit.status === 'unhealthy').length ?? 0
 
@@ -129,13 +133,18 @@ export default function Dashboard() {
         <p className="page-subtitle">SNI traffic routing overview</p>
       </div>
 
+      {access && access.mode !== 'protected' && <div className="space-y-2">
+        <AccessBanner mode={access.mode} />
+        <Link className="btn-secondary" to="/access-control">Manage Access Control <ArrowRight size={14} aria-hidden="true" /></Link>
+      </div>}
+
       <div className="flex flex-wrap items-center gap-3 text-sm text-gray-400">
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
           Auto-refresh every 15 seconds
         </label>
         <button className="btn-secondary" disabled={statsFetching || exitsFetching}
-          onClick={() => { void refreshStats(); void refreshExits() }}>
+          onClick={() => { void refreshStats(); void refreshExits(); void refreshAccess() }}>
           <RotateCcw size={14} className={statsFetching || exitsFetching ? 'animate-spin' : ''} /> Refresh now
         </button>
         {dataUpdatedAt > 0 && <span className="text-xs">Last received: {new Date(dataUpdatedAt).toLocaleTimeString()}</span>}
