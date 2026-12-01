@@ -64,6 +64,13 @@ func (s *Server) registerRoutes() {
 		return c.SendString("ok")
 	})
 
+	s.app.Get("/ready", func(c *fiber.Ctx) error {
+		if s.ingress == nil || !s.ingress.Ready() {
+			return c.SendStatus(503)
+		}
+		return c.SendString("ok")
+	})
+
 	// Auth endpoint (public)
 	s.app.Post("/api/auth/login", s.login.Login)
 

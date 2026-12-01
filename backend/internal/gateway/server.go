@@ -23,8 +23,9 @@ type SourceAccess interface{ Allowed(netip.Addr) bool }
 
 // AccessStats counts completed source and published-route admission decisions.
 type AccessStats struct {
-	Allowed uint64 `json:"allowed"`
-	Denied  uint64 `json:"denied"`
+	ExitDialFailures uint64 `json:"exit_dial_failures"`
+	Allowed          uint64 `json:"allowed"`
+	Denied           uint64 `json:"denied"`
 }
 
 // DefaultMaxConnections is the admission limit when no custom limit is set.
@@ -58,12 +59,17 @@ type Server struct {
 	wg           sync.WaitGroup
 	allowed      atomic.Uint64
 	denied       atomic.Uint64
+	dialFailures atomic.Uint64
+	httpReady    atomic.Bool
+	tlsReady     atomic.Bool
 	dialExit     func(context.Context, string, string, uint16) (net.Conn, error)
 }
 
 func (s *Server) AccessStats() AccessStats {
-	return AccessStats{Allowed: s.allowed.Load(), Denied: s.denied.Load()}
+	return AccessStats{Allowed: s.allowed.Load(), Denied: s.denied.Load(), ExitDialFailures: s.dialFailures.Load()}
 }
+
+func (s *Server) Ready() bool { return s.httpReady.Load() && s.tlsReady.Load() }
 
 func (s *Server) sourceAllowed(ip netip.Addr) bool {
 	return s.Access == nil || s.Access.Allowed(ip.WithZone("").Unmap())
@@ -124,9 +130,12 @@ func (s *Server) Start(ctx context.Context) error {
 	s.active = make(map[net.Conn]net.Conn)
 	s.limit = limit
 	s.http = httpServer
+	s.httpReady.Store(true)
+	s.tlsReady.Store(true)
 	s.wg.Add(1)
 	s.mu.Unlock()
 	go func() {
+		defer s.httpReady.Store(false)
 		if err := httpServer.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			log.Printf("HTTP ingress failed: %v", err)
 		}
@@ -139,6 +148,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}()
 	go func() {
 		defer s.wg.Done()
+		defer s.tlsReady.Store(false)
 		s.serveTLS(acceptCtx, listener)
 	}()
 	return nil
@@ -211,6 +221,8 @@ func retryableAcceptError(err error) bool {
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
+	s.httpReady.Store(false)
+	s.tlsReady.Store(false)
 	if s.cancelAccept != nil {
 		s.cancelAccept()
 	}
@@ -285,6 +297,9 @@ func (s *Server) handleTLS(ctx context.Context, in net.Conn) {
 	}
 	out, err := dial(ctx, "singbox-"+exit+":1080", host, 443)
 	if err != nil {
+		if ctx.Err() == nil {
+			s.dialFailures.Add(1)
+		}
 		return
 	}
 	defer out.Close()

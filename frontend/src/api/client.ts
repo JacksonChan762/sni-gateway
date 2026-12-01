@@ -244,7 +244,7 @@ export interface AccessStatus {
   revision: number
   mode: 'setup_required' | 'protected' | 'unprotected'
   settings: AccessSettings
-  counts: { allowed: number; denied: number }
+  counts: { allowed: number; denied: number; exit_dial_failures?: number }
   geoip: {
     state: 'not_configured' | 'unavailable' | 'stale' | 'ready'
     built_at?: string

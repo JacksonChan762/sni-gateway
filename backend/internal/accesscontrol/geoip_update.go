@@ -31,7 +31,13 @@ func geoHTTPClient() *http.Client {
 // update tries the current release first, then the previous month only when
 // the current release has not been published. Failed updates never replace data.
 func (g *GeoIP) update(ctx context.Context, client *http.Client, base string, now time.Time) (string, error) {
-	for _, month := range geoReleaseMonths(now) {
+	for i, month := range geoReleaseMonths(now) {
+		if i == 1 {
+			active := g.active.Load()
+			if active != nil && now.Before(active.expires) && active.builtAt.UTC().Format("2006-01") == month {
+				return month, nil
+			}
+		}
 		if err := g.download(ctx, client, base+"dbip-country-lite-"+month+".mmdb.gz"); err != nil {
 			if errors.Is(err, errGeoNotFound) {
 				continue

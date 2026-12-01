@@ -33,7 +33,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (type: ToastType, text: string) => {
       const id = ++idRef.current
       setToasts(prev => [...prev, { id, type, text }])
-      setTimeout(() => dismiss(id), 4500)
+      if (type !== 'error') setTimeout(() => dismiss(id), 4500)
     },
     [dismiss]
   )
@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-      <div className="fixed top-4 right-4 z-[200] flex flex-col gap-2 w-80">
+      <div className="fixed bottom-4 right-4 z-[200] flex max-h-[45dvh] w-80 max-w-[calc(100%-2rem)] flex-col gap-2 overflow-y-auto">
         {toasts.map(t => (
           <div
             key={t.id}
@@ -69,11 +69,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {t.type === 'info' && (
               <AlertCircle size={16} className="text-blue-400 mt-0.5 flex-shrink-0" />
             )}
-            <span className="flex-1 leading-relaxed">{t.text}</span>
+            <span className="min-w-0 flex-1 break-words leading-relaxed">{t.text}</span>
             <button
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss notification"
-              className="opacity-50 hover:opacity-100 transition-opacity mt-0.5 flex-shrink-0"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-black/20"
             >
               <X size={14} />
             </button>

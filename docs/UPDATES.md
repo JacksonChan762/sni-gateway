@@ -7,14 +7,13 @@ application updates are a separate operation.
 ## Prepare a deployment
 
 Use a dedicated, clean Git checkout on a branch tracking a trusted upstream. The updater
-deploys **every commit on that branch**, not just tagged releases. Choose a stable branch
+updates Compose and scripts from that branch. The backend version is selected separately by the Compose image reference. Choose a stable branch
 appropriate for your deployment. It refuses local changes, untracked files, detached HEAD,
 and diverged or locally ahead branches. Keep `.env` in the checkout (it is Git-ignored).
 
 Requirements: Bash, Git, `flock`, Docker and Docker Compose v2 supporting `up --wait`.
 The stack must already be running, including PostgreSQL (start it with `./sni-gateway.sh install`). The account running the update
-needs Docker access and noninteractive Git read access. Docker now builds the frontend
-from source; Node.js is not required on the host.
+needs Docker access and noninteractive Git read access. Registry read access is required for the selected image.
 
 Check for new source without rebuilding or restarting services:
 
@@ -29,15 +28,38 @@ Apply an update:
 ```
 
 The updater locks out concurrent runs, fetches the configured upstream, saves a
-PostgreSQL custom-format dump under `backups/`, fast-forwards the source, builds images,
-and starts the stack with a 180-second readiness wait. It records the deployed commit
+PostgreSQL custom-format dump under `backups/`, records a local rollback tag for the running backend, fast-forwards the source, pulls the backend image,
+and starts the stack with a 180-second readiness wait. It records the deployed commit, mode and configured image references
 only after success. A failed attempt is retried on the next run even if source already
-advanced. The first run rebuilds once to establish that record.
+advanced. The first run establishes that record.
 
 Compose builds include the current frontend and backend. Installation and updates use the sing-box image configured by the backend source at that revision. Existing dynamically managed VPN exits keep their running images until restarted in the UI; this updater does not roll those containers. Edit older Gluetun provider exits in the UI to migrate them to sing-box. Published routes and database volumes are retained. The readiness check
 covers Compose service health, not end-to-end VPN routing; test a routed domain afterward.
 Backups contain private configuration and have restrictive permissions. Copy them to
 secure storage and periodically remove old backups according to your retention policy.
+
+## Release images
+
+The base Compose file contains an image reference and no build context. A normal install or update pulls the selected backend and uses `up --no-build`. A failed pull stops before recreation. Keep the original Compose project, volumes, IPv6 overrides and private credentials. Inspect your own override files for old backend build or image settings. Do not print resolved Compose configurations containing credentials in shared logs.
+
+The default release is `ghcr.io/jacksonchan762/sni-gateway:v1.2.0` (linux/amd64). It must be published and readable before installation. For a private mirror, authenticate on the host with Docker's credential mechanism. Add a full versioned reference or `registry.example/team/gateway@sha256:<64 hex digits>` as `SNI_GATEWAY_IMAGE` in the existing private `.env`. Select an image built from the matching release checkout, including its sing-box version. Never reuse a published version tag for a different image. Use a digest when registry tag immutability is unavailable.
+
+`update --check` checks Git only. Changing the pin and running `update --apply` also applies it when the source revision matches. A new main commit alone does not publish a backend. Use `install --source-build` or `update --source-build --apply` on a development host or another architecture. Specify this flag on each source-mode operation.
+
+**First transition from an older build-based installer.** Pause any unattended update timer. In the existing clean checkout record the old revision, take a private PostgreSQL dump, and fast-forward to the reviewed release source. Then run the **new** script's `update --apply` with the old stack still running. Keep the initial revision and dump for rollback; the updater's second backup records the already advanced checkout. Do not use the old updater to cross this transition because it continues executing its old build instructions after fetching.
+
+**Rollback.** Each apply with a running backend tags its exact local image ID before recreation and stores the tag in `backups/<run>/backend-image` alongside the dump and revision. Keep that image and backup until the upgrade is accepted. For a compatible schema and Compose configuration, use the backup for the last known healthy deployment:
+
+```bash
+backup_dir=backups/REPLACE_WITH_RUN_DIRECTORY
+rollback_image="$(cat "$backup_dir/backend-image")" &&
+  test -n "$rollback_image" &&
+  SNI_GATEWAY_IMAGE="$rollback_image" docker compose up -d --no-deps --no-build --pull never --wait backend
+```
+
+Set `backup_dir` to the actual directory. Keep unattended updates paused until the desired release is pinned. For a pre-readiness backend, use the previous release's Compose configuration with a final local override setting `services.backend.image` to the recorded rollback tag; keep its original health check, project name, overrides and volumes. See recovery below for schema changes. Database restoration is a separate operator decision.
+
+**Publishing.** Set the default image in Compose to the intended stable release during release preparation. The release workflow validates stable `vMAJOR.MINOR.PATCH` tags and publishes the corresponding linux/amd64 image to GHCR. It also supports manual dispatch on a matching tag. Configure package visibility or grant consumers read access before directing installations to that tag. Record the registry digest for mirrors and rollback.
 
 ## Switch an existing deployment to another branch
 
@@ -109,7 +131,7 @@ The updater preserves the deployment's `.env`. The backend no longer uses legacy
 
 ## Failed updates and recovery
 
-Build failures leave running containers in place. Startup failures can leave a partially
+Pull or build failures leave running containers in place. Startup failures can leave a partially
 updated deployment. Updates can briefly interrupt the admin UI or traffic. There is no
 automatic database rollback: newer application code may have migrated the schema, and
 restoring a dump would discard later changes.

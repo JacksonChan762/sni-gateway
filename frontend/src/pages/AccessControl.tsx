@@ -52,6 +52,10 @@ function AccessHealth({ status }: { status: AccessStatus }) {
           <dt className="text-xs text-gray-400">Denied</dt>
           <dd className="mt-1 text-2xl font-semibold text-amber-300 tabular-nums">{status.counts.denied.toLocaleString()}</dd>
         </div>
+        <div>
+          <dt className="text-xs text-gray-400">Exit connection failures</dt>
+          <dd className="mt-1 text-2xl font-semibold tabular-nums">{status.counts.exit_dial_failures?.toLocaleString() ?? '—'}</dd>
+        </div>
       </dl>
       <div className="border-t border-gray-800 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -268,11 +272,14 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
 }
 
 export default function AccessControl() {
-  const { data, isPending, error } = useQuery({ queryKey: accessStatusKey, queryFn: getAccessStatus, refetchInterval: 15_000 })
+  const { data, isPending, error, refetch, isFetching } = useQuery({ queryKey: accessStatusKey, queryFn: getAccessStatus, refetchInterval: 15_000 })
   return (
     <div className="space-y-4">
       <h1 className="page-title">Access Control</h1>
-      {error && <p role="alert" className="text-sm text-red-300">{getApiError(error)}</p>}
+      {error && <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 text-sm text-red-300">
+        {getApiError(error)}
+        <button className="btn-secondary" disabled={isFetching} onClick={() => void refetch()}>Retry</button>
+      </div>}
       {isPending && <p role="status" className="text-sm text-gray-400">Loading access control…</p>}
       {data && <>
         <AccessBanner mode={data.mode} />

@@ -30,6 +30,15 @@ require_docker_compose() {
   docker compose version >/dev/null || { echo "Docker Compose v2 is required." >&2; return 1; }
 }
 
+# Source builds use a separate local tag and never overwrite a release tag.
+prepare_backend() {
+  if [[ "$source_build" == true ]]; then
+    docker build --pull -f backend/Dockerfile -t "$SNI_GATEWAY_IMAGE" .
+  else
+    docker compose pull backend
+  fi
+}
+
 print_access_control_notes() {
   echo "Open Access Control in the admin UI to review the manual IP allowlist and country filter."
   echo "The country database updates automatically. Prefer trusted IPs; country-only access is not private authentication."
@@ -87,10 +96,15 @@ EOF
   unset jwt_secret admin_password
 
   docker compose config --quiet
-  echo "Building and starting services; this may take a few minutes..."
+  echo "Preparing images and starting services..."
   trap 'echo "Installation did not complete. Check: docker compose ps; docker compose logs --tail=100" >&2' ERR
   prepare_singbox_image
-  docker compose up -d --build --remove-orphans --wait --wait-timeout 180
+  prepare_backend
+  local state
+  if state="$(git rev-parse --git-path sni-deployed-revision 2>/dev/null)" && [[ -f "$state" ]]; then
+    unlink "$state"
+  fi
+  docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
   stop_legacy_exits
   trap - EXIT
   echo "SNI Gateway is ready at http://127.0.0.1:8080"
@@ -132,7 +146,10 @@ update_stack() {
   fi
   require_docker_compose
   state="$(git rev-parse --git-path sni-deployed-revision)"
-  if [[ "$current" == "$target" && -f "$state" && "$(cat "$state")" == "$target" ]]; then
+  local image identity container old_image
+  image="$(docker compose config --images backend | LC_ALL=C sort)"
+  identity="$target $source_build $image"
+  if [[ "$current" == "$target" && -f "$state" && "$(cat "$state")" == "$identity" ]]; then
     echo "Already deployed this revision."
     return 0
   fi
@@ -142,13 +159,24 @@ update_stack() {
   docker compose exec -T postgres pg_dump -U sni -d sni_gateway -Fc > "$backup/database.dump.partial"
   mv "$backup/database.dump.partial" "$backup/database.dump"
   printf '%s\n' "$current" > "$backup/revision"
+  container="$(docker compose ps -q backend)"
+  if [[ -n "$container" ]]; then
+    old_image="$(docker inspect --format '{{.Image}}' "$container")"
+    local rollback_tag="sni-gateway-rollback:${backup##*/}"
+    docker image tag "$old_image" "$rollback_tag"
+    printf '%s\n' "$rollback_tag" > "$backup/backend-image"
+  fi
   git merge --ff-only "$target"
   docker compose config --quiet
   prepare_singbox_image
-  docker compose build --pull
-  docker compose up -d --remove-orphans --wait --wait-timeout 180
+  prepare_backend
+  # A failed recreation must never leave an earlier success marker valid.
+  [[ ! -f "$state" ]] || unlink "$state"
+  docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
   stop_legacy_exits
-  printf '%s\n' "$target" > "$state"
+  image="$(docker compose config --images backend | LC_ALL=C sort)"
+  printf '%s %s %s\n' "$target" "$source_build" "$image" > "$state.tmp"
+  mv "$state.tmp" "$state"
   echo "Update complete: $target"
   echo "Database backup: $backup/database.dump"
   print_access_control_notes
@@ -170,8 +198,8 @@ stop_legacy_exits() {
 
 usage() {
   cat <<'EOF'
-Usage: ./sni-gateway.sh install
-       ./sni-gateway.sh update [--check|--apply]
+Usage: ./sni-gateway.sh install [--source-build]
+       ./sni-gateway.sh update [--source-build] [--check|--apply]
 EOF
 }
 
@@ -179,6 +207,12 @@ main() {
   cd "$(dirname "${BASH_SOURCE[0]}")"
   local command="${1:-}"
   if [[ "$#" -gt 0 ]]; then shift; fi
+  local source_build=false
+  if [[ "${1:-}" == --source-build ]]; then
+    source_build=true
+    export SNI_GATEWAY_IMAGE=sni-gateway-local:dev
+    shift
+  fi
   case "$command" in
     install)
       [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }

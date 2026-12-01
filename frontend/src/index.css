@@ -5,6 +5,8 @@
 @layer base {
   body {
     @apply bg-gray-950 text-gray-100;
+    color-scheme: dark;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
@@ -34,11 +36,11 @@
 
 @layer components {
   .card {
-    @apply bg-gray-900 border border-gray-800/80 rounded-2xl p-5;
+    @apply bg-gray-900 border border-gray-800/80 rounded-2xl p-4 sm:p-5;
   }
 
   .btn {
-    @apply inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-sm font-medium transition-all
+    @apply inline-flex items-center justify-center min-h-10 gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors
            disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
   }
 
@@ -63,8 +65,8 @@
   }
 
   .input {
-    @apply w-full bg-gray-800/80 border border-gray-700/80 rounded-xl px-3 py-2 text-sm text-gray-100
-           placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-500/60
+    @apply w-full min-h-10 bg-gray-800/80 border border-gray-700/80 rounded-xl px-3 py-2 text-sm text-gray-100
+           placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-500/60
            transition-colors;
   }
 
@@ -124,10 +126,15 @@
     @apply flex flex-wrap gap-3 items-center justify-between mb-6;
   }
   .page-title {
-    @apply text-2xl font-bold text-white tracking-tight;
+    @apply text-3xl sm:text-4xl font-semibold text-white tracking-tight;
   }
   .page-subtitle {
-    @apply text-sm text-gray-500 mt-0.5;
+    @apply text-sm leading-relaxed text-gray-400 mt-1.5;
+  }
+
+  @media (pointer: coarse) {
+    .btn { min-height: 44px; }
+    input.input, select.select, textarea.input { font-size: 1rem; }
   }
 
   /* Empty state */
