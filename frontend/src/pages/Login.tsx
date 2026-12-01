@@ -36,30 +36,23 @@ export default function Login({ onLogin }: LoginProps) {
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
-      {/* Background decoration */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -right-40 w-80 h-80 bg-indigo-900/20 rounded-full blur-3xl" />
-        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-indigo-900/20 rounded-full blur-3xl" />
-      </div>
-
-      <div className="w-full max-w-sm relative">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-indigo-600 rounded-2xl mb-4 shadow-lg shadow-indigo-900/40">
-            <Shield size={30} className="text-white" />
+    <main className="grid min-h-screen place-items-center bg-gray-950 px-4 py-8 text-gray-100">
+      <section aria-labelledby="login-heading" className="w-full max-w-md rounded-3xl border border-gray-800 bg-gray-900 px-6 py-8 shadow-xl sm:p-10">
+        <header className="mb-7">
+          <div className="mb-6 flex items-center gap-2.5 text-sm font-semibold text-gray-200">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-600 text-white">
+              <Shield size={20} aria-hidden="true" />
+            </span>
+            SNI Gateway
           </div>
-          <h1 className="text-3xl font-bold text-white tracking-tight">SNI Gateway</h1>
-          <p className="text-gray-400 text-sm mt-2">Sign in to manage your gateway</p>
-        </div>
-
-        {/* Form card */}
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-2xl">
+          <h1 id="login-heading" className="text-3xl font-semibold tracking-tight text-white">Sign in</h1>
+        </header>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1.5">Username</label>
+              <label htmlFor="username" className="mb-2 block text-sm font-medium text-gray-200">Username</label>
               <input
-                className="input"
+                id="username" name="username" autoCapitalize="none" spellCheck={false}
+                className="input min-h-12 text-base"
                 type="text"
                 autoComplete="username"
                 placeholder="admin"
@@ -68,20 +61,19 @@ export default function Login({ onLogin }: LoginProps) {
                   setForm(f => ({ ...f, username: e.target.value }))
                   setError('')
                 }}
-                autoFocus
                 required
                 disabled={loading}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
+              <label htmlFor="password" className="mb-2 block text-sm font-medium text-gray-200">Password</label>
               <div className="relative">
                 <input
-                  className="input pr-10"
+                  id="password" name="password"
+                  className="input min-h-12 pr-12 text-base"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
-                  placeholder="••••••••"
                   value={form.password}
                   onChange={e => {
                     setForm(f => ({ ...f, password: e.target.value }))
@@ -92,10 +84,11 @@ export default function Login({ onLogin }: LoginProps) {
                 />
                 <button
                   type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors"
+                  className="absolute inset-y-0 right-0 grid min-w-12 place-items-center rounded-xl text-gray-400 hover:text-white focus-visible:outline focus-visible:outline-indigo-400"
                   onClick={() => setShowPassword(v => !v)}
                   disabled={loading}
-                  tabIndex={-1}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-controls="password"
                   title={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -104,7 +97,7 @@ export default function Login({ onLogin }: LoginProps) {
             </div>
 
             {error && (
-              <div className="flex items-center gap-2 text-red-400 text-sm bg-red-900/20 border border-red-800/50 px-3 py-2.5 rounded-lg">
+              <div role="alert" className="flex items-center gap-2 text-red-300 text-sm bg-red-900/20 border border-red-800/50 px-3 py-2.5 rounded-lg">
                 <AlertCircle size={16} className="flex-shrink-0" />
                 {error}
               </div>
@@ -113,27 +106,22 @@ export default function Login({ onLogin }: LoginProps) {
             <button
               type="submit"
               className="btn-primary w-full justify-center py-2.5 mt-2"
-              disabled={loading || !form.username.trim() || !form.password}
+              disabled={loading}
             >
               {loading ? (
                 <span className="flex items-center gap-2">
-                  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                  <svg className="motion-safe:animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
                   Signing in...
                 </span>
               ) : (
-                'Sign In'
+                'Sign in'
               )}
             </button>
           </form>
-        </div>
-
-        <p className="text-center text-xs text-gray-600 mt-6">
-          SNI Gateway · Web-managed SNI/Host routing
-        </p>
-      </div>
-    </div>
+      </section>
+    </main>
   )
 }

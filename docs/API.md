@@ -158,3 +158,7 @@ Set `manual_ip_allowlist_enabled` to `false` to keep saved manual entries inacti
 ```
 
 Effective modes are `setup_required`, `protected`, and `unprotected`. The preview evaluates the source only. Actual forwarding also requires a published destination rule. See the [access-control guide](ACCESS-CONTROL.md).
+
+## Ingress readiness
+
+`GET /health` reports process liveness. `GET /ready` returns HTTP 200 while both HTTP and TLS ingress loops are running, or 503 otherwise. It exposes no listener addresses or policy details. Neither endpoint probes a VPN exit. The authenticated access-control status includes `counts.exit_dial_failures`, a process-lifetime count of failed exit connection attempts after admission.

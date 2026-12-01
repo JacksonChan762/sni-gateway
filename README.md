@@ -37,7 +37,7 @@ Destination DNS lookups go through the selected VPN. Custom OpenVPN profiles tha
 - Available host TCP ports 80, 443, and loopback port 8080.
 - VPN credentials or a complete custom WireGuard/OpenVPN configuration.
 
-Docker builds both the backend and frontend. Go and Node.js are only needed on the host for local development.
+The installer pulls the release image from GHCR. Go and Node.js are only needed on the host for local development.
 
 ## Install
 
@@ -47,7 +47,9 @@ Run from the repository checkout:
 ./sni-gateway.sh install
 ```
 
-The installer creates a private `.env` with random admin credentials and automatic country database updates when one does not exist, builds the application, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
+Use `install --source-build` for an explicit local build. For a private mirror or a digest pin, set `SNI_GATEWAY_IMAGE` in `.env`. The default v1.2.0 image requires a published linux/amd64 release. See [image upgrades and rollback](docs/UPDATES.md#release-images).
+
+The installer creates a private `.env` with random admin credentials and automatic country database updates when one does not exist, pulls the versioned application image, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
 
 Open `http://127.0.0.1:8080` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`. For a remote server, forward the admin port over SSH:
 
@@ -122,7 +124,7 @@ Published route snapshots and the provider catalog cache use the `published_rout
 # Check for updates without changing the deployment
 ./sni-gateway.sh update --check
 
-# Back up PostgreSQL, update the tracked branch, rebuild, and wait for health
+# Back up PostgreSQL, update the tracked branch, pull the configured release image, and wait for health
 ./sni-gateway.sh update --apply
 
 # Inspect the application and a VPN exit (replace EXIT_NAME)
@@ -158,7 +160,7 @@ bash -n sni-gateway.sh
 (cd frontend && npm ci && npm run test:licenses && npm run build)
 
 # Build the complete application using Docker
-docker compose build
+docker build -f backend/Dockerfile -t sni-gateway-local:dev .
 ```
 
 Unit tests and image builds do not establish a real VPN tunnel. Full verification also requires a working VPN exit and a routed HTTPS request as shown above.
@@ -167,7 +169,7 @@ Unit tests and image builds do not establish a real VPN tunnel. Full verificatio
 
 The gateway supports HTTPS over TCP with SNI. It does not forward QUIC/HTTP3 or TLS connections without SNI. Plain HTTP is redirected to HTTPS only for matched domains. Idle TLS connections close according to `TLS_IDLE_TIMEOUT`, and active TLS connections close when the gateway shuts down.
 
-The dashboard shows used TLS slots and the number of connections rejected at capacity since the backend started. Slots include connections waiting for a ClientHello or SOCKS connection. To test a higher limit, set `TLS_MAX_CONNECTIONS=4096` in `.env` and recreate the backend with `docker compose up -d --build backend`. Allow more than two open descriptors per established TLS connection in the backend process. At 4,096 established connections, the two relay buffers per connection account for about 256 MiB, in addition to socket, runtime, and VPN memory. Measure sustained traffic and bursts before using a higher limit in production.
+The dashboard shows used TLS slots and the number of connections rejected at capacity since the backend started. Slots include connections waiting for a ClientHello or SOCKS connection. To test a higher limit, set `TLS_MAX_CONNECTIONS=4096` in `.env` and recreate the backend with `docker compose up -d --no-build backend`. Allow more than two open descriptors per established TLS connection in the backend process. At 4,096 established connections, the two relay buffers per connection account for about 256 MiB, in addition to socket, runtime, and VPN memory. Measure sustained traffic and bursts before using a higher limit in production.
 
 ## License
 

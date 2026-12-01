@@ -36,11 +36,14 @@ class UpdateTests(unittest.TestCase):
         fake = binaries / 'docker'
         fake.write_text('''#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
+if [[ "$*" == 'compose config --images backend' ]]; then echo "${SNI_GATEWAY_IMAGE:-example:v1}"; fi
+if [[ "$*" == 'compose ps -q backend' ]]; then echo old-container; fi
+if [[ "$*" == 'inspect --format {{.Image}} old-container' ]]; then echo sha256:fixture; fi
 if [[ "$*" == *pg_dump* ]]; then
   [[ "${FAIL_STEP:-}" != backup ]] || exit 1
   echo database-backup
 fi
-if [[ "$*" == 'compose build --pull' && "${FAIL_STEP:-}" == build ]]; then exit 1; fi
+if [[ "$*" == 'compose pull backend' && "${FAIL_STEP:-}" == pull ]]; then exit 1; fi
 if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
 ''')
         fake.chmod(0o755)
@@ -50,8 +53,8 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
     def run_cmd(self, *args):
         return subprocess.run(args, env=self.env, text=True, capture_output=True, check=True)
 
-    def update(self, mode='--apply'):
-        return subprocess.run(['bash', 'sni-gateway.sh', 'update', mode], cwd=self.repo,
+    def update(self, mode='--apply', *args):
+        return subprocess.run(['bash', 'sni-gateway.sh', 'update', mode, *args], cwd=self.repo,
                               env=self.env, text=True, capture_output=True)
 
     def advance(self):
@@ -83,7 +86,7 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
         result = self.update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('docs/ACCESS-CONTROL.md', result.stdout)
-        self.assertIn('Keep a manual IP or CIDR active', result.stdout)
+        self.assertIn('country-only access is not private authentication', result.stdout)
         self.assertEqual(env_file.read_text(), env_content)
         self.assertNotIn(control_d_token, result.stdout + result.stderr)
         self.assertTrue((self.repo / 'new-file').exists())
@@ -93,9 +96,26 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
         self.assertEqual(backups[0].read_text(), 'database-backup\n')
         self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
         calls = self.log.read_text()
-        self.assertLess(calls.index('pg_dump'), calls.index('compose build'))
+        self.assertLess(calls.index('pg_dump'), calls.index('compose pull backend'))
         self.assertEqual(self.update().returncode, 0)
-        self.assertEqual(self.log.read_text().count('compose build'), 1)
+        self.assertEqual(self.log.read_text().count('compose pull backend'), 1)
+
+    def test_pin_change_at_same_revision_preserves_previous_image(self):
+        self.assertEqual(self.update().returncode, 0)
+        self.env['SNI_GATEWAY_IMAGE'] = 'registry.example/app@sha256:' + 'a' * 64
+        result = self.update()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_text().count('compose pull backend'), 2)
+        for backup in (self.repo / 'backups').iterdir():
+            tag = (backup / 'backend-image').read_text().strip()
+            self.assertIn('image tag sha256:fixture ' + tag, self.log.read_text())
+
+    def test_source_update_keeps_release_tag_separate(self):
+        result = self.update('--source-build', '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        self.assertIn('build --pull -f backend/Dockerfile -t sni-gateway-local:dev .', calls)
+        self.assertNotIn('compose pull backend', calls)
 
     def test_update_uses_image_from_new_revision(self):
         image_source = self.remote / 'backend/internal/docker/singbox.go'
@@ -114,10 +134,10 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
         self.env['FAIL_STEP'] = 'backup'
         self.assertNotEqual(self.update().returncode, 0)
         self.assertFalse((self.repo / 'new-file').exists())
-        self.assertNotIn('compose build', self.log.read_text())
+        self.assertNotIn('compose pull backend', self.log.read_text())
 
-    def test_failed_build_and_health_can_retry(self):
-        for step in ('build', 'health'):
+    def test_failed_pull_and_health_can_retry(self):
+        for step in ('pull', 'health'):
             with self.subTest(step=step):
                 self.env['FAIL_STEP'] = step
                 self.assertNotEqual(self.update().returncode, 0)

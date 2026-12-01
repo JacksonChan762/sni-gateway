@@ -37,7 +37,7 @@ Docker Compose 執行後端與 PostgreSQL。後端提供建置完成的 React �
 - 主機 TCP 80、443 及本機回環位址的 8080 連接埠可用。
 - VPN 認證資料，或完整的自訂 WireGuard／OpenVPN 設定。
 
-Docker 會建置後端與前端。只有在主機進行本機開發時，才需要另行安裝 Go 與 Node.js。
+安裝時會從 GHCR 拉取包含前後端的版本映像。只有在主機進行本機開發時，才需要另行安裝 Go 與 Node.js。
 
 ## 安裝
 
@@ -47,7 +47,9 @@ Docker 會建置後端與前端。只有在主機進行本機開發時，才需�
 ./sni-gateway.sh install
 ```
 
-若尚無 `.env`，安裝程式會建立權限受限的檔案、產生隨機管理員認證資料，並啟用國家資料庫自動更新。接著會建置程式、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
+預設映像須先發佈 v1.2.0 版本（linux/amd64）。本機開發可執行 `./sni-gateway.sh install --source-build`。私有鏡像或固定 digest 可在 `.env` 設定 `SNI_GATEWAY_IMAGE`。舊部署過渡與回滾步驟見[映像更新指南](docs/UPDATES.md#release-images)。
+
+若尚無 `.env`，安裝程式會建立權限受限的檔案、產生隨機管理員認證資料，並啟用國家資料庫自動更新。接著會拉取指定版本的程式映像、準備後端指定的 sing-box 映像，並等待 Compose 健康檢查通過。已有的 `.env` 會保留，程式會驗證其中的認證設定。
 
 開啟 `http://127.0.0.1:8080`，使用 `.env` 中的 `ADMIN_USERNAME` 與 `ADMIN_PASSWORD` 登入。遠端主機可使用 SSH 轉送管理連接埠：
 
@@ -124,7 +126,7 @@ Endpoint = vpn.example.com:51820
 # 檢查更新，不變更部署
 ./sni-gateway.sh update --check
 
-# 備份 PostgreSQL、更新追蹤分支、重建並等待健康檢查
+# 備份 PostgreSQL、更新追蹤分支、拉取映像並等待健康檢查
 ./sni-gateway.sh update --apply
 
 # 檢查程式與 VPN 出口；將 EXIT_NAME 換成出口名稱
@@ -160,7 +162,7 @@ bash -n sni-gateway.sh
 (cd frontend && npm ci && npm run test:licenses && npm run build)
 
 # 透過 Docker 建置完整程式
-docker compose build
+docker build -f backend/Dockerfile -t sni-gateway-local:dev .
 ```
 
 單元測試與映像建置不會建立真實 VPN 通道。完整驗證還需要可用的 VPN 出口，以及上述經由規則轉送的 HTTPS 請求。
@@ -169,7 +171,7 @@ docker compose build
 
 支援帶有 SNI 的 TCP HTTPS，不轉送 QUIC／HTTP3 或沒有 SNI 的 TLS 連線。一般 HTTP 僅對符合規則的網域重新導向 HTTPS。閒置 TLS 連線依 `TLS_IDLE_TIMEOUT` 關閉，閘道停止時也會關閉現有 TLS 連線。
 
-儀表板會顯示 TLS 連線使用量，以及後端啟動後因額滿而拒絕的連線數。等待 ClientHello 或 SOCKS 連線也會佔用名額。若要測試提高上限，可在 `.env` 設定 `TLS_MAX_CONNECTIONS=4096`，再執行 `docker compose up -d --build backend` 重建後端。後端每條已建立的連線會使用兩個 socket 描述符，程序需要額外預留。以 4,096 條連線估計，雙向轉送緩衝區約佔 256 MiB，另有 socket、執行環境及 VPN 的用量。正式調高前，請分別測試持續流量及突發連線。
+儀表板會顯示 TLS 連線使用量，以及後端啟動後因額滿而拒絕的連線數。等待 ClientHello 或 SOCKS 連線也會佔用名額。若要測試提高上限，可在 `.env` 設定 `TLS_MAX_CONNECTIONS=4096`，再執行 `docker compose up -d --no-build backend` 重建後端。後端每條已建立的連線會使用兩個 socket 描述符，程序需要額外預留。以 4,096 條連線估計，雙向轉送緩衝區約佔 256 MiB，另有 socket、執行環境及 VPN 的用量。正式調高前，請分別測試持續流量及突發連線。
 
 ## 授權
 

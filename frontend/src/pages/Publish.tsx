@@ -308,7 +308,7 @@ export default function Publish() {
             <p className="text-gray-500 text-sm">No publish history yet</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Publication history" tabIndex={0} className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-800/80">

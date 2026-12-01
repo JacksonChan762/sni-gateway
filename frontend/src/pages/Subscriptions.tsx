@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   getSubscriptions, createSubscription, updateSubscription,
@@ -246,39 +246,51 @@ function SubFormModal({
     interval_minutes: sub?.interval_minutes ?? 360,
   })
 
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = dialog.current
+    const opener = document.activeElement
+    element?.showModal()
+    return () => {
+      element?.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
+
   const set = (key: string, val: any) => setForm(f => ({ ...f, [key]: val }))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-lg shadow-2xl">
+    <dialog ref={dialog} aria-labelledby="subscription-heading" onCancel={event => { event.preventDefault(); if (!loading) onClose() }}
+      className="w-11/12 max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70">
+      <form onSubmit={event => { event.preventDefault(); if (!loading) onSubmit(form) }}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-          <h3 className="font-semibold text-white">{sub ? 'Edit Subscription' : 'New Subscription'}</h3>
-          <button className="btn-ghost p-1" onClick={onClose}><X size={16} /></button>
+          <h3 id="subscription-heading" className="font-semibold text-white">{sub ? 'Edit Subscription' : 'New Subscription'}</h3>
+          <button type="button" aria-label="Close subscription editor" disabled={loading} className="btn-ghost min-w-10" onClick={onClose}><X size={16} /></button>
         </div>
         <div className="p-5 space-y-4">
           <div>
-            <label className="label">Name *</label>
-            <input
+            <label className="label" htmlFor="subscriptions-name">Name *</label>
+            <input id="subscriptions-name"
               className="input"
-              placeholder="AI Sites"
+              required placeholder="AI Sites"
               value={form.name}
               onChange={e => set('name', e.target.value)}
             />
           </div>
           <div>
-            <label className="label">Subscription URL *</label>
-            <input
+            <label className="label" htmlFor="subscriptions-subscription-url">Subscription URL *</label>
+            <input id="subscriptions-subscription-url"
               className="input font-mono text-xs"
-              placeholder="https://example.com/rules.list"
+              required type="url" placeholder="https://example.com/rules.list"
               value={form.url}
               onChange={e => set('url', e.target.value)}
             />
             <p className="text-xs text-gray-600 mt-1">Must return a plain-text .list file</p>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="label">Bind to Exit</label>
-              <select
+              <label className="label" htmlFor="subscriptions-bind-to-exit">Bind to Exit</label>
+              <select id="subscriptions-bind-to-exit"
                 className="select"
                 value={form.exit_id ?? ''}
                 onChange={e => set('exit_id', e.target.value ? parseInt(e.target.value) : null)}
@@ -290,8 +302,8 @@ function SubFormModal({
               </select>
             </div>
             <div>
-              <label className="label">Sync Interval (minutes)</label>
-              <input
+              <label className="label" htmlFor="subscriptions-sync-interval-minutes">Sync Interval (minutes)</label>
+              <input id="subscriptions-sync-interval-minutes"
                 className="input"
                 type="number"
                 min={5}
@@ -301,31 +313,27 @@ function SubFormModal({
             </div>
           </div>
           <label className="flex items-center gap-2 cursor-pointer select-none">
-            <div
-              className={`relative w-9 h-5 rounded-full transition-colors ${form.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`}
-              onClick={() => set('enabled', !form.enabled)}
-            >
-              <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${form.enabled ? 'left-4' : 'left-0.5'}`} />
-            </div>
+            <input type="checkbox" checked={form.enabled} onChange={event => set('enabled', event.target.checked)}
+              className="h-5 w-5 accent-indigo-500" />
             <span className="text-sm text-gray-300">Enabled</span>
           </label>
           {error && (
-            <div className="text-red-400 text-sm bg-red-950/40 border border-red-800/50 px-3 py-2.5 rounded-xl">
+            <div role="alert" className="text-red-300 text-sm bg-red-950/40 border border-red-800/50 px-3 py-2.5 rounded-xl">
               {error}
             </div>
           )}
         </div>
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-800">
-          <button className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" disabled={loading} className="btn-secondary" onClick={onClose}>Cancel</button>
           <button
             className="btn-primary"
             disabled={loading || !form.name || !form.url}
-            onClick={() => onSubmit(form)}
+            type="submit"
           >
             {loading ? 'Saving...' : sub ? 'Update' : 'Create Subscription'}
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </dialog>
   )
 }

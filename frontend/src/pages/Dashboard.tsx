@@ -138,9 +138,9 @@ export default function Dashboard() {
         <Link className="btn-secondary" to="/access-control">Manage Access Control <ArrowRight size={14} aria-hidden="true" /></Link>
       </div>}
 
-      <div className="flex flex-wrap items-center gap-3 text-sm text-gray-400">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-gray-800 bg-gray-900 px-4 py-3 text-sm text-gray-300">
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
+          <input className="h-5 w-5 accent-indigo-500" type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
           Auto-refresh every 15 seconds
         </label>
         <button className="btn-secondary" disabled={statsFetching || exitsFetching}
