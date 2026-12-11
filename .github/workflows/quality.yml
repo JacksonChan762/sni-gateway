@@ -22,13 +22,15 @@ jobs:
           go version
           go install golang.org/x/vuln/cmd/govulncheck@latest
           git grep -l 'github.com/docker/docker' -- '*.go' | xargs -r sed -i 's|github.com/docker/docker/pkg/stdcopy|github.com/moby/moby/api/pkg/stdcopy|g;s|github.com/docker/docker/|github.com/moby/moby/|g'
+          sed -i '/"github.com\/moby\/moby\/api\/types\/filters"/d; /"github.com\/moby\/moby\/api\/types"$/d' internal/docker/*.go
           go mod edit -droprequire github.com/docker/docker
           go get github.com/moby/moby/client@latest github.com/moby/moby/api@latest github.com/gofiber/fiber/v2@latest github.com/jackc/pgx/v5@latest github.com/valyala/fasthttp@latest golang.org/x/crypto@latest golang.org/x/sys@latest golang.org/x/text@latest github.com/klauspost/compress@latest github.com/golang-jwt/jwt/v5@latest
-          go doc github.com/moby/moby/client.Client
-          for name in ContainerCreateOptions ContainerStartOptions ContainerStopOptions ContainerRestartOptions ContainerInspectResult ContainerExecCreateOptions ContainerExecAttachResult ContainerExecInspectResult ContainerLogsOptions ImagePullResponse Filters ContainerListResult ContainerKillOptions; do
+          for name in New NewClientWithOpts IsErrNotFound ContainerCreateResult ContainerLogsResult ExecCreateOptions ExecCreateResult ExecAttachResult ExecInspectResult CopyToContainerOptions; do
             go doc github.com/moby/moby/client.$name || true
           done
           go list github.com/moby/moby/api/... | grep -E 'stdcopy|container|multiplex' || true
+          go doc github.com/moby/moby/api/types/container.Resources | grep -i Ulimit
+          go doc github.com/moby/moby/api/types/network.NetworkingConfig
           go mod tidy
           for f in go.mod go.sum; do
             gzip -cn "$f" | base64 -w 3000 | sed "s|^|manifest $f |"
