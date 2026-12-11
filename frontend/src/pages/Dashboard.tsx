@@ -9,7 +9,7 @@ import { AccessBanner, accessStatusKey } from './AccessControl'
 function Capacity({ active, limit, rejected }: NonNullable<Stats['tls']>) {
   const free = Math.max(0, limit - active)
   const ratio = Math.min(1, active / limit)
-  const percent = ratio > 0 && ratio < .01 ? '<1' : ratio < 1 ? Math.floor(ratio * 100) : 100
+  const percent = ratio > 0 && ratio < .01 ? '<1' : ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : 100
   return (
     <div className="capacity">
       <div className="dial" role="meter" aria-label="TLS capacity used" aria-valuemin={0}
@@ -62,7 +62,7 @@ export default function Dashboard() {
   const counts = [
     { title: 'Running exits', value: stats?.running_exit_count, to: '/exits?status=running', Icon: Activity },
     { title: 'Enabled exits', value: stats?.exit_count, to: '/exits', Icon: Globe },
-    { title: 'Manual rules on', value: stats?.rule_count, to: '/rules', Icon: ListFilter },
+    { title: 'Enabled manual rules', value: stats?.rule_count, to: '/rules', Icon: ListFilter },
     { title: 'Enabled lists', value: stats?.sub_count, to: '/subscriptions', Icon: Rss },
   ]
 
@@ -71,7 +71,7 @@ export default function Dashboard() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Gateway overview</h1>
-          <p className="page-subtitle">{updated > 0 ? 'Oldest reading at ' + new Date(updated).toLocaleTimeString()
+          <p className="page-subtitle">{updated > 0 ? 'Data as of ' + new Date(updated).toLocaleTimeString()
             : busy ? 'Retrieving gateway status…' : 'Some data is unavailable'}</p>
         </div>
         <div className="refresh-tools">

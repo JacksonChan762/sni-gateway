@@ -138,7 +138,7 @@ input[type=checkbox] { width: 16px; height: 16px; flex: none; }
   .tools { grid-template-columns: minmax(0,1fr); }
   .capacity { grid-template-columns: min(26vw,120px) 1fr; padding: 18px 16px 12px; gap: 12px; }
   .capacity-copy, .counts a span { font-size: 12px; }
-  .counts a span { gap: 6px; }
+  .counts a span { gap: 6px; min-height: 36px; }
   .counts a { padding: 12px; }
   .inventory li a { padding: 13px 16px; grid-template-columns: minmax(0,1fr) auto; gap: 3px 8px; }
   .inventory li code { grid-row: 2; }

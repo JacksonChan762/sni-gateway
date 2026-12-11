@@ -19,12 +19,29 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - run: npm ci
+      - name: Report runtime dependency advisories
+        continue-on-error: true
+        run: npm audit --omit=dev
       - run: npm run test:licenses
       - run: npm run build
+      - name: Check desktop and mobile flows with fixture data
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node build/console-smoke.cjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: console-preview
+          path: frontend/screenshots/
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gateway-public
+          path: backend/public/
+          retention-days: 14
