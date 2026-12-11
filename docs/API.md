@@ -1,6 +1,6 @@
-# API reference — sing-box provider and custom exits
+# Backend v2 API reference
 
-The admin API listens on `http://127.0.0.1:8080` by default. `GET /health` and `POST /api/auth/login` are public. All other `/api/*` endpoints require `Authorization: Bearer <token>`.
+The admin API listens on `http://127.0.0.1:8080` by default. `GET /health`, `GET /ready` and `POST /api/auth/login` are public. All other `/api/*` endpoints require `Authorization: Bearer <token>`.
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8080/api/auth/login \
@@ -8,11 +8,13 @@ curl -sS -X POST http://127.0.0.1:8080/api/auth/login \
   -d '{"username":"admin","password":"YOUR_ADMIN_PASSWORD"}'
 ```
 
-Use the returned `token` in the requests below. The installer stores the generated admin password in `.env`. Never commit real credentials or VPN configuration files.
+The returned `token` expires in 24 hours. Supply it as a bearer token, including for metrics. Examples below use `$BASE` for the admin origin and `$TOKEN` for the current token. The installer stores the generated admin password in `.env`. Never commit real credentials or VPN configuration files.
 
 ## Provider server catalog
 
 Authenticated `GET /api/providers` lists providers in the cached [Gluetun servers catalog](https://github.com/qdm12/gluetun-servers), protocol counts, countries, and source commit. The catalog checks upstream at startup and daily by default, retaining the last working copy on failed updates. `GET /api/providers/locations` accepts `provider`, `protocol` (`openvpn` or `wireguard`), and optional `country`; it returns country and city counts. The UI selects provider, country, and optional city. sing-box selects a compatible server from this catalog when the exit starts. `GET /api/providers/servers` remains available with `provider`, `protocol`, optional `country` and `query`, and `offset`/`limit` (at most 100). The response contains `total`, `servers`, and `source_commit`. Client credentials, WireGuard interface keys/addresses, and OpenVPN certificates are not part of the catalog.
+
+All three catalog endpoints require authentication, including on cache hits. Only successful catalog JSON responses are cached. Changes to `source_commit` select new cache keys. Errors and unknown providers are never cached. See [catalog cache scope](CACHE.md).
 
 ## Exits
 
@@ -104,13 +106,44 @@ Add a rule with `POST /api/rules`:
 {"pattern":"example.com","type":"suffix","exit_id":1,"priority":100,"enabled":true}
 ```
 
-`type` is `exact` or `suffix`. Higher priority wins, with lower rule ID breaking ties. Other endpoints are `GET /api/rules`, `PUT /api/rules/:id`, `DELETE /api/rules/:id`, `POST /api/rules/bulk`, and `POST /api/rules/test`. Rules can be saved without becoming active until publication. `GET /api/rules` keeps its array response when called without pagination parameters. Supply `page` (starting at 1), `limit` (1–200), and optional `q` to get `{ "rules": [...], "total": number, "page": number, "limit": number }`. The search matches rule patterns and exit names.
+Stored rule types are `exact` and `suffix`. Higher priority wins, with lower rule ID breaking ties. Use `PUT /api/rules/:id`, `DELETE /api/rules/:id` and `POST /api/rules/bulk` to edit saved rules. Changes remain in the draft until published.
+
+### List and test rules
+
+`GET /api/rules` defaults to manual rules. Use `source=subscription` or `source=all` to include generated entries. Available filters include `exit_id`, `folder_id` and `q`. Search matches rule patterns and exit names. The maximum search length is 253 bytes.
+
+| Request | Response |
+| --- | --- |
+| `GET /api/rules` | Original JSON array |
+| `GET /api/rules?page=1&limit=50&q=example` | Object containing `rules`, `total`, `page` and `limit` |
+| `GET /api/rules?cursor=start&limit=50` | Object containing `rules`, `next_cursor` and `limit`, without a total count |
+
+Page numbers start at 1. A nonempty search, page or limit selects page mode unless a cursor is supplied. Both modes accept a limit of 1–200, default 50. For the next cursor page, URL-encode the returned `next_cursor` and repeat the same filters. Stop on an empty string. Mixing page and cursor returns HTTP 400. Results reflect live edits, so restart after changing priorities.
+
+`POST /api/rules/test` accepts `{"host":"api.example.com"}`. It checks the saved draft, including pending edits. A match returns `matched`, `host`, `rule` and `exit`. A miss returns `matched: false` and the normalized host. It does not connect to the destination. The separate draft cache lasts up to 30 seconds and app edits invalidate it.
+
+### Manual rule folders
 
 Use `GET /api/rule-folders` to list folders for manual rules. Create one with `POST /api/rule-folders` and a `name` string. Use `PUT /api/rule-folders/:id` to rename it and `DELETE /api/rule-folders/:id` to move its rules to Unfiled and remove the folder.
 
 Set `folder_id` on a manual rule when creating, editing, or importing it in bulk. Set it to `null` to move a rule to Unfiled. On an update, omitting `folder_id` keeps the current folder. Add `folder_id=<id>` or `folder_id=unfiled` to `GET /api/rules` to filter the results before pagination. Folder assignments are for organizing the Rules page and take effect immediately.
 
-Subscriptions use `GET/POST /api/subscriptions`, `PUT/DELETE /api/subscriptions/:id`, and `POST /api/subscriptions/:id/sync`. A subscription includes `name`, `url`, `exit_id`, `enabled`, and `interval_minutes`. A successful sync updates generated rules and publishes a new routing snapshot.
+### Synchronize subscriptions
+
+Subscriptions use `GET/POST /api/subscriptions`, `PUT/DELETE /api/subscriptions/:id`, and `POST /api/subscriptions/:id/sync`. A subscription includes `name`, `url`, `exit_id`, `enabled`, and `interval_minutes`. A changed feed replaces that subscription's rules over the live snapshot. Other subscriptions and unpublished manual rules remain separate. Disable and delete follow the same isolation rule. A renamed exit may require a manual publish before retrying. Up to four distinct feeds run concurrently.
+
+The sync endpoint retains the previous rules if the download fails, exceeds 10 MiB or yields no valid domains. Empty replacements cannot be confirmed. A nonempty replacement with less than half the previous count requires review. The explicit sync endpoint returns HTTP 409 with `error`, `before`, `after` and `sha256`. The digest covers the downloaded bytes before parsing. If an initial create or update reports a sync error, check the existing subscription before creating it again.
+
+1. Fetch the feed privately and inspect the proposed removal. Check its SHA-256 against the response.
+2. Only after approval, retry the same request using the reviewed digest. The server downloads the feed again and checks the bytes if the guard still applies.
+
+```bash
+curl --fail-with-body -X POST "$BASE/api/subscriptions/$ID/sync" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Confirm-Subscription-SHA256: $REVIEWED_SHA256"
+```
+
+Do not automatically echo a conflict digest back to the API. If the file changes, review the new response. The console can request synchronization. Confirmation currently uses the API.
 
 ## Publish
 
@@ -123,11 +156,29 @@ Subscriptions use `GET/POST /api/subscriptions`, `PUT/DELETE /api/subscriptions/
 | `POST /api/publish/rollback` | Activate the previous snapshot |
 | `GET /api/publish/history` | List recent publication events |
 
-The published snapshot is separate from editable database rules and survives backend restarts. Existing TCP connections keep their selected exit; new connections use the latest published snapshot.
+The published snapshot is separate from editable database rules and survives backend restarts. Existing TCP connections keep their selected exit. New connections use the latest published snapshot. Rollback exchanges the active and previous snapshots without changing the draft, application image or access policy. Status returns `{"pending":true}` or `{"pending":false}`. Local writes invalidate the result immediately. Direct database edits can take up to five minutes to appear.
 
 ## Dashboard statistics
 
 `GET /api/stats` returns dashboard counters and a `tls` object. `tls.active` counts admitted TCP/TLS connections, including ones still being established. `tls.limit` is the configured simultaneous connection limit. `tls.rejected` counts new connections closed because the limit was reached since the backend process started.
+
+Database read errors return HTTP 503. An unavailable counter must not be displayed as a measured zero.
+
+## Prometheus metrics
+
+`GET /api/metrics` returns Prometheus text through the existing authenticated admin port. An absent or expired JWT returns HTTP 401. Provision a fresh JWT before expiry. A valid administrator JWT also grants other API access, so restrict the scraper's credential file and logs.
+
+| Metric group | Interpretation |
+| --- | --- |
+| `sni_tls_active`, `sni_tls_limit`, `sni_tls_rejected_total` | Concurrency and admission pressure |
+| `sni_client_bytes_read_total`, `sni_client_bytes_written_total` | Client relay bytes, excluding the initial SNI read |
+| `sni_exit_dial_failures_total`, `sni_failovers_total` | Failed connection attempts and successful backup connections |
+| `sni_exit_probe_success`, `sni_exit_probe_seconds`, `sni_exit_probe_age_seconds` | Per-exit results when periodic checks have run. Check freshness as well as success. |
+| `sni_catalog_cache_hits_total`, `sni_catalog_cache_misses_total`, `sni_catalog_cache_errors_total` | Process-wide catalog hits, misses and shared-store errors |
+| `sni_db_in_use`, `sni_db_max_open`, `sni_db_wait_total`, `sni_db_wait_seconds_total` | PostgreSQL pool use and contention |
+| `sni_process_cpu_seconds_total`, `sni_heap_bytes`, `sni_go_memory_bytes`, `sni_goroutines` | Process CPU where supported and Go runtime measurements |
+
+Counters reset when the gateway restarts. These metrics describe the gateway process. For the original dashboard JSON use `GET /api/stats`.
 
 ## Access control
 
