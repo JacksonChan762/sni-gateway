@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { AlertCircle, Eye, EyeOff, Shield } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { getApiError, loginUser } from '../api/client'
 
 interface LoginProps {
@@ -36,17 +36,32 @@ export default function Login({ onLogin }: LoginProps) {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-gray-950 px-4 py-8 text-gray-100">
-      <section aria-labelledby="login-heading" className="w-full max-w-md rounded-3xl border border-gray-800 bg-gray-900 px-6 py-8 shadow-xl sm:p-10">
-        <header className="mb-7">
-          <div className="mb-6 flex items-center gap-2.5 text-sm font-semibold text-gray-200">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-600 text-white">
-              <Shield size={20} aria-hidden="true" />
-            </span>
-            SNI Gateway
-          </div>
-          <h1 id="login-heading" className="text-3xl font-semibold tracking-tight text-white">Sign in</h1>
-        </header>
+    <main className="signin">
+      <section aria-labelledby="login-heading">
+        <div className="signin-art" aria-hidden="true">
+          <svg viewBox="0 0 360 420" fill="none">
+            <defs>
+              <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+                <circle cx="9" cy="9" r="1" fill="#a8ceff" opacity=".32" />
+              </pattern>
+            </defs>
+            <rect width="360" height="420" fill="url(#dots)" />
+            {[-2, -1, 0, 1, 2].map(n => (
+              <g key={n} stroke={n % 2 ? '#79e8e2' : '#b8cbff'} strokeWidth="2">
+                <path d={`M-4 ${210+n*12} H86 C168 ${210+n*12}, 180 ${210+n*73}, 256 ${210+n*73} H364`} />
+                <circle cx={286-Math.abs(n)*12} cy={210+n*73} r="5" fill="#182e67" />
+              </g>
+            ))}
+            <rect x="143" y="173" width="74" height="74" rx="20" fill="#162754" stroke="#99beff" />
+            <image href="/favicon.svg" x="154" y="184" width="52" height="52" />
+          </svg>
+        </div>
+        <div className="signin-body">
+          <header className="mb-7">
+            <div className="brand"><img src="/favicon.svg" alt="" />SNI Gateway</div>
+            <h1 id="login-heading" className="page-title">Sign in</h1>
+            <p className="page-subtitle">Manage routing and access for this gateway.</p>
+          </header>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="username" className="mb-2 block text-sm font-medium text-gray-200">Username</label>
@@ -121,6 +136,7 @@ export default function Login({ onLogin }: LoginProps) {
               )}
             </button>
           </form>
+        </div>
       </section>
     </main>
   )

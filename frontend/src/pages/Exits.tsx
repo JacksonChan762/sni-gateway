@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
+import { useLayoutEffect, type ReactNode, useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -530,8 +530,8 @@ export default function Exits() {
 
       <div className="page-header">
         <div>
-          <h1 className="page-title">Exits</h1>
-          <p className="page-subtitle">Manage and check your VPN connections</p>
+          <h1 className="page-title">VPN exits</h1>
+          <p className="page-subtitle">Status refreshes every 15 seconds. Use Check status for a live check.</p>
         </div>
         <div className="flex gap-2">
           <button className="btn-secondary" disabled={runtimeBusy || exits.length === 0} onClick={handleStopAll}>
@@ -544,7 +544,6 @@ export default function Exits() {
       </div>
 
       <PublishStatusNotice />
-      <p className="text-xs text-gray-400">Status updates automatically. Use Check status to run a live check.</p>
       {error && <div role="alert" className="card border-red-800 text-red-300 text-sm">
         Could not {cachedExits ? 'refresh' : 'load'} exits. {getApiError(error)}
         <button className="btn-secondary ml-3" onClick={() => void refetch()}>Retry</button>
@@ -555,7 +554,7 @@ export default function Exits() {
         {stopFailures.map(message => <p key={message} className="text-sm text-red-400">{message}</p>)}
       </div>}
       {cachedExits && (exits.length > 0 || filtersActive) && (
-        <div className="card grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
+        <div className="exit-filters filter-strip">
           <div>
             <label className="label" htmlFor="exit-search">Search exits</label>
             <div className="relative">
@@ -610,7 +609,7 @@ export default function Exits() {
           <button className="btn-secondary mt-4" onClick={clearFilters}>Show all exits</button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="exit-rows">
           {visibleExits.map(exit => (
             <ExitCard
               key={exit.id}
@@ -645,14 +644,14 @@ export default function Exits() {
 
       {/* Logs Modal */}
       {logModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[80vh]">
+        <ExitDialog titleId="log-title" onClose={() => setLogModal(null)} wide>
+          <div className="flex flex-col max-h-[80vh]">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800 flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Terminal size={16} className="text-green-400" />
-                <h3 className="font-semibold text-white">Logs — {logModal.exit.name}</h3>
+                <h3 id="log-title" className="font-semibold text-white">Logs — {logModal.exit.name}</h3>
               </div>
-              <button className="btn-ghost p-1" onClick={() => setLogModal(null)}>
+              <button className="btn-ghost p-1" aria-label="Close logs" onClick={() => setLogModal(null)}>
                 <X size={16} />
               </button>
             </div>
@@ -660,9 +659,31 @@ export default function Exits() {
               {logModal.logs || '(no logs available)'}
             </pre>
           </div>
-        </div>
+        </ExitDialog>
       )}
     </div>
+  )
+}
+
+function ExitDialog({ children, titleId, onClose, busy, wide }: {
+  children: ReactNode
+  titleId: string
+  onClose: () => void
+  busy?: boolean
+  wide?: boolean
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    element?.showModal()
+    element?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus()
+    return () => element?.close()
+  }, [])
+  return (
+    <dialog ref={ref} aria-labelledby={titleId} className={wide ? 'exit-dialog logs' : 'exit-dialog'}
+      onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+      {children}
+    </dialog>
   )
 }
 
@@ -685,7 +706,7 @@ function ExitCard({
 }) {
   const nameId = useId()
   return (
-    <article aria-labelledby={nameId} className="card hover:border-gray-700/80 transition-colors">
+    <article aria-labelledby={nameId} className="card exit-row">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <div className="mt-1.5 shrink-0">
@@ -719,7 +740,7 @@ function ExitCard({
           </div>
         </div>
 
-        <div role="group" aria-label={`Actions for ${exit.name}`} className="flex flex-wrap items-center gap-1 lg:max-w-[65%] lg:justify-end">
+        <div role="group" aria-label={`Actions for ${exit.name}`} className="exit-actions">
           <button disabled={busy} className="btn-secondary text-xs" onClick={onCheck}>
             <Activity size={12} className={operation === 'check' ? 'animate-pulse' : ''} /> {operation === 'check' ? 'Checking…' : 'Check status'}
           </button>
@@ -1003,15 +1024,13 @@ function ExitFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} className="w-full max-w-lg"
-        onKeyDown={event => { if (event.key === 'Escape') onClose() }}>
+    <ExitDialog titleId={`${formId}-title`} onClose={onClose} busy={loading || importing}>
       <form className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl flex flex-col max-h-[90vh]" noValidate
         onSubmit={event => { event.preventDefault(); handleSubmit() }}>
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800 flex-shrink-0">
           <h3 className="font-semibold text-white" id={`${formId}-title`}>{exit ? 'Edit Exit' : 'New Exit'}</h3>
-          <button type="button" className="btn-ghost p-1" aria-label="Close exit form" onClick={onClose}><X size={16} /></button>
+          <button type="button" className="btn-ghost p-1" aria-label="Close exit form" disabled={loading || importing} onClick={onClose}><X size={16} /></button>
         </div>
 
         {/* Body */}
@@ -1217,14 +1236,13 @@ function ExitFormModal({
             {displayError}
           </p>}
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="button" className="btn-secondary" disabled={loading || importing} onClick={onClose}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={loading || importing || configLoading || Boolean(configError)}>
               {loading ? 'Saving...' : exit ? 'Update Exit' : 'Create Exit'}
             </button>
           </div>
         </div>
       </form>
-      </div>
-    </div>
+    </ExitDialog>
   )
 }

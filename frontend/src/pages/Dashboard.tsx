@@ -1,61 +1,34 @@
-import { useQuery } from '@tanstack/react-query'
-import { getStats, getExits, getApiError, getAccessStatus, type Stats } from '../api/client'
-import {
-  Globe, ListFilter, Rss, Activity, CheckCircle, XCircle,
-  AlertCircle, RotateCcw, ArrowRight,
-} from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import PublishStatusNotice from '../components/PublishStatusNotice'
+import { useQuery } from '@tanstack/react-query'
+import { Activity, ArrowRight, Globe, ListFilter, RotateCcw, Rss, Shield, Upload } from 'lucide-react'
+import { getStats, getExits, getApiError, getAccessStatus, getPublishStatus, type Stats } from '../api/client'
+import RouteTest from '../components/RouteTest'
 import { AccessBanner, accessStatusKey } from './AccessControl'
 
-function StatusDot({ status }: { status: string }) {
-  if (status === 'running') return <span className="status-dot-running" />
-  if (status === 'unhealthy') return <span className="status-dot-unhealthy" />
-  return <span className="status-dot-stopped" />
-}
-
-function ExitStatusBadge({ status }: { status: string }) {
-  if (status === 'running') return <span className="badge-green">Running</span>
-  if (status === 'stopped') return <span className="badge-gray">Stopped</span>
-  if (status === 'unhealthy') return <span className="badge-yellow">Unhealthy</span>
-  return <span className="badge-gray">{status}</span>
-}
-
-function TLSCapacity({ active, limit, rejected }: NonNullable<Stats['tls']>) {
-  const remaining = Math.max(0, limit - active)
-  const inUse = active.toLocaleString()
-  const capacity = limit.toLocaleString()
-
+function Capacity({ active, limit, rejected }: NonNullable<Stats['tls']>) {
+  const free = Math.max(0, limit - active)
+  const ratio = Math.min(1, active / limit)
+  const percent = ratio > 0 && ratio < .01 ? '<1' : ratio < 1 ? Math.floor(ratio * 100) : 100
   return (
-    <section className="card space-y-4" aria-labelledby="tls-capacity-title">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="tls-capacity-title" className="text-sm font-semibold text-gray-300">TLS connection capacity</h2>
-        {remaining === 0 && <span className="badge-yellow">At capacity</span>}
+    <div className="capacity">
+      <div className="dial" role="meter" aria-label="TLS capacity used" aria-valuemin={0}
+        aria-valuemax={limit} aria-valuenow={Math.min(active, limit)} aria-valuetext={`${active} of ${limit} connections`}>
+        <svg viewBox="0 0 140 140" aria-hidden="true">
+          <circle cx="70" cy="70" r="65" fill="none" stroke="#53688d" strokeWidth="4" pathLength="100" strokeDasharray=".3 1.7" />
+          <circle cx="70" cy="70" r="54" fill="none" stroke="#293e5c" strokeWidth="9" />
+          <circle cx="70" cy="70" r="54" fill="none" stroke={free ? '#66d9ed' : '#ffbb69'} strokeWidth="9"
+            pathLength="100" strokeDasharray={`${ratio * 100} 100`} transform="rotate(-90 70 70)" />
+        </svg>
+        <div><strong>{percent}%</strong><span>in use</span></div>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-        <div>
-          <dt className="text-xs text-gray-400">Connections in use</dt>
-          <dd className="text-xl font-semibold text-white tabular-nums">{inUse} <span className="text-sm text-gray-400">/ {capacity}</span></dd>
-        </div>
-        <div>
-          <dt className="text-xs text-gray-400">Slots available</dt>
-          <dd className="text-xl font-semibold text-white tabular-nums">{remaining.toLocaleString()}</dd>
-        </div>
-        <div className="col-span-2 sm:col-span-1">
-          <dt className="text-xs text-gray-400">Rejected at capacity since restart</dt>
-          <dd className="text-xl font-semibold text-white tabular-nums">{rejected.toLocaleString()}</dd>
-        </div>
-      </dl>
-      <div
-        role="meter" aria-labelledby="tls-capacity-title" aria-valuemin={0} aria-valuemax={limit}
-        aria-valuenow={Math.min(active, limit)} aria-valuetext={`${inUse} of ${capacity} connection slots used`}
-        className="h-2 overflow-hidden rounded-full bg-gray-800"
-      >
-        <div className={`h-full ${remaining === 0 ? 'bg-amber-400' : 'bg-indigo-400'}`}
-          style={{ width: `${Math.min(100, 100 * active / limit)}%` }} />
+      <div className="capacity-copy">
+        <h2>TLS connections</h2>
+        <p><strong>{active.toLocaleString()}</strong> / {limit.toLocaleString()}</p>
+        <p>{free.toLocaleString()} available</p>
+        <p>{rejected.toLocaleString()} rejected since restart</p>
       </div>
-      {remaining === 0 && <p className="text-xs text-amber-300">New connections are rejected while all slots are in use.</p>}
+      {!free && <p className="text-amber-200" role="status">At capacity. New connections will be rejected.</p>}
       <details className="border-t border-gray-800 pt-3 text-xs text-gray-400">
         <summary className="cursor-pointer py-1 font-medium text-indigo-300">How to change the limit</summary>
         <ol className="ml-4 mt-2 list-decimal space-y-1.5">
@@ -64,114 +37,70 @@ function TLSCapacity({ active, limit, rejected }: NonNullable<Stats['tls']>) {
         </ol>
         <p className="mt-2">Recreating the backend disconnects active TLS connections. Check the new limit here once it starts.</p>
       </details>
-    </section>
+    </div>
   )
 }
 
 export default function Dashboard() {
-  const [autoRefresh, setAutoRefresh] = useState(true)
-  const { data: stats, isLoading: statsLoading, error: statsError, refetch: refreshStats, isFetching: statsFetching, dataUpdatedAt } = useQuery({
-    queryKey: ['stats'],
-    queryFn: getStats,
-    refetchInterval: autoRefresh ? 15_000 : false,
+  const [auto, setAuto] = useState(true)
+  const [issuesOnly, setIssuesOnly] = useState(false)
+  const refetchInterval = auto ? 15_000 : false
+  const metrics = useQuery({ queryKey: ['stats'], queryFn: getStats, refetchInterval })
+  const inventory = useQuery({ queryKey: ['exits'], queryFn: getExits, refetchInterval })
+  const policy = useQuery({ queryKey: accessStatusKey, queryFn: getAccessStatus, refetchInterval })
+  const publication = useQuery({
+    queryKey: ['publish-status'], queryFn: getPublishStatus, refetchInterval: auto ? 30_000 : false, refetchOnMount: 'always',
   })
-  const { data: exits, isLoading: exitsLoading, error: exitsError, refetch: refreshExits, isFetching: exitsFetching } = useQuery({
-    queryKey: ['exits'],
-    queryFn: getExits,
-    refetchInterval: autoRefresh ? 15_000 : false,
-  })
-  const { data: access, refetch: refreshAccess } = useQuery({
-    queryKey: accessStatusKey, queryFn: getAccessStatus, refetchInterval: autoRefresh ? 15_000 : false,
-  })
-  const tls = stats?.tls
-  const unhealthyExits = exits?.filter(exit => exit.status === 'unhealthy').length ?? 0
-
-  const statCards = [
-    {
-      label: 'Enabled Rules',
-      value: stats?.rule_count ?? '—',
-      icon: ListFilter,
-      color: 'text-indigo-400',
-      bg: 'bg-indigo-950/50',
-      border: 'border-indigo-800/30',
-      to: '/rules',
-    },
-    {
-      label: 'Subscriptions',
-      value: stats?.sub_count ?? '—',
-      icon: Rss,
-      color: 'text-blue-400',
-      bg: 'bg-blue-950/50',
-      border: 'border-blue-800/30',
-      to: '/subscriptions',
-    },
-    {
-      label: 'Enabled Exits',
-      value: stats?.exit_count ?? '—',
-      icon: Globe,
-      color: 'text-emerald-400',
-      bg: 'bg-emerald-950/50',
-      border: 'border-emerald-800/30',
-      to: '/exits',
-    },
-    {
-      label: 'Running Exits',
-      value: stats?.running_exit_count ?? '—',
-      icon: Activity,
-      color: 'text-green-400',
-      bg: 'bg-green-950/50',
-      border: 'border-green-800/30',
-      to: '/exits?status=running',
-    },
+  const queries = [metrics, inventory, policy, publication]
+  const busy = queries.some(q => q.isFetching)
+  const updated = Math.min(...queries.map(q => q.dataUpdatedAt))
+  const { data: stats, error: statsError } = metrics
+  const { data: exits, error: exitsError } = inventory
+  const last = stats?.last_publish
+  const unhealthy = exits?.filter(e => e.status === 'unhealthy') ?? []
+  const rows = issuesOnly ? unhealthy : exits
+  const counts = [
+    { title: 'Running exits', value: stats?.running_exit_count, to: '/exits?status=running', Icon: Activity },
+    { title: 'Enabled exits', value: stats?.exit_count, to: '/exits', Icon: Globe },
+    { title: 'Manual rules on', value: stats?.rule_count, to: '/rules', Icon: ListFilter },
+    { title: 'Enabled lists', value: stats?.sub_count, to: '/subscriptions', Icon: Rss },
   ]
 
   return (
-    <div className="space-y-6">
-      {/* Page header */}
-      <div>
-        <h1 className="page-title">Dashboard</h1>
-        <p className="page-subtitle">SNI traffic routing overview</p>
-      </div>
-
-      {access && access.mode !== 'protected' && <div className="space-y-2">
-        <AccessBanner mode={access.mode} />
-        <Link className="btn-secondary" to="/access-control">Manage Access Control <ArrowRight size={14} aria-hidden="true" /></Link>
-      </div>}
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-gray-800 bg-gray-900 px-4 py-3 text-sm text-gray-300">
-        <label className="flex items-center gap-2">
-          <input className="h-5 w-5 accent-indigo-500" type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
-          Auto-refresh every 15 seconds
-        </label>
-        <button className="btn-secondary" disabled={statsFetching || exitsFetching}
-          onClick={() => { void refreshStats(); void refreshExits(); void refreshAccess() }}>
-          <RotateCcw size={14} className={statsFetching || exitsFetching ? 'animate-spin' : ''} /> Refresh now
-        </button>
-        {dataUpdatedAt > 0 && <span className="text-xs">Last received: {new Date(dataUpdatedAt).toLocaleTimeString()}</span>}
-      </div>
-      {(statsError || exitsError) && (
-        <div role="alert" className="card border-red-800 text-red-300 text-sm">
-          Could not refresh gateway status: {getApiError(statsError || exitsError)}. Check your connection and try Refresh now.
-          {(stats || exits) && <p className="mt-1">Previously received data is shown below.</p>}
+    <div className="overview">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Gateway overview</h1>
+          <p className="page-subtitle">{updated > 0 ? 'Oldest reading at ' + new Date(updated).toLocaleTimeString()
+            : busy ? 'Retrieving gateway status…' : 'Some data is unavailable'}</p>
         </div>
-      )}
-      <PublishStatusNotice />
-      {unhealthyExits > 0 && (
-        <Link to="/exits?status=unhealthy" className="card flex items-center gap-2.5 border-amber-800/60 bg-amber-950/40 py-3 text-sm font-medium text-amber-200 hover:bg-amber-950/70">
-          <AlertCircle size={16} aria-hidden="true" className="shrink-0" />
-          <span className="flex-1">Review {unhealthyExits} unhealthy {unhealthyExits === 1 ? 'exit' : 'exits'}</span>
-          <ArrowRight size={14} aria-hidden="true" className="shrink-0" />
-        </Link>
-      )}
-      {stats && !statsError && !exitsError && (!stats.exit_count || !stats.rule_count || !stats.last_publish?.id) && (
+        <div className="refresh-tools">
+          <label><input type="checkbox" title="Gateway data every 15s, publish status every 30s" checked={auto} onChange={event => setAuto(event.target.checked)} />Auto-refresh</label>
+          <button className="btn-secondary" disabled={busy} onClick={() => queries.forEach(q => void q.refetch())}>
+            <RotateCcw size={15} className={busy ? 'animate-spin' : ''} />Refresh
+          </button>
+        </div>
+      </div>
+      {queries.map((q, index) => q.error && <div key={index} role="alert" className="card border-red-800 text-red-300 text-sm">
+        {['Gateway statistics', 'Exit status', 'Access control', 'Publish status'][index]} unavailable. {getApiError(q.error)}
+        {q.data && ' Displaying earlier data.'} Use Refresh to retry.
+      </div>)}
+      {policy.data && policy.data.mode !== 'protected' && <div className="policy-warning">
+        <AccessBanner mode={policy.data.mode} />
+        <Link className="btn-secondary" to="/access-control">Manage access <ArrowRight size={14} /></Link>
+      </div>}
+      {publication.data?.pending && <Link className="attention" to="/publish">
+        Saved changes are waiting to be published. Review routes <ArrowRight size={16} />
+      </Link>}
+      {stats && !statsError && !exitsError && (!stats.exit_count || (!stats.rule_count && !stats.sub_count) || !stats.last_publish?.id) && (
         <section className="card space-y-4" aria-labelledby="setup-title">
           <h2 id="setup-title" className="font-semibold text-white">Get your gateway ready</h2>
           <p className="text-sm text-gray-400">Follow these steps to route your first domain through a VPN.</p>
           <ol className="grid gap-3 sm:grid-cols-3">
             {[
               { title: '1. Connect a VPN exit', detail: 'Add your VPN credentials, start the exit, and check its public IP.', to: '/exits', done: stats.running_exit_count > 0 },
-              { title: '2. Choose your domains', detail: 'Add routing rules or subscribe to an automatically updated domain list.', to: '/rules', done: stats.rule_count > 0 },
-              { title: '3. Publish your routes', detail: 'Preview and apply your configuration, then point domain DNS to this gateway.', to: '/publish', done: stats.last_publish?.status === 'success' },
+              { title: '2. Choose your domains', detail: 'Add routing rules or subscribe to an automatically updated domain list.', to: '/rules', done: stats.rule_count > 0 || stats.sub_count > 0 },
+              { title: '3. Publish your routes', detail: 'Preview and apply your configuration, then point domain DNS to this gateway.', to: '/publish', done: ['success', 'rollback'].includes(stats.last_publish?.status) },
             ].map(step => (
               <li key={step.to} className="rounded-xl border border-gray-700 p-4">
                 <Link to={step.to} className="text-indigo-300 font-medium text-sm">{step.title} {step.done && '✓'}</Link>
@@ -179,120 +108,72 @@ export default function Dashboard() {
               </li>
             ))}
           </ol>
-          <Link to="/subscriptions" className="text-sm text-indigo-300">Set up automatic domain-list updates →</Link>
+          <Link to="/subscriptions" className="text-sm text-indigo-300">Set up automatic domain-list updates</Link>
         </section>
       )}
 
-      {tls && tls.limit > 0 && <TLSCapacity {...tls} />}
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map(({ label, value, icon: Icon, color, bg, border, to }) => (
-          <Link
-            key={label}
-            to={to}
-            className={`card border ${border} ${bg} hover:border-opacity-60 transition-all group`}
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="min-w-0 text-xs font-medium text-gray-400 [overflow-wrap:anywhere]">{label}</span>
-              <div className={`hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg min-[380px]:flex ${bg}`}>
-                <Icon size={15} className={color} />
-              </div>
-            </div>
-            <div className="text-3xl font-bold text-white tabular-nums">{value}</div>
-            <div className="flex items-center gap-1 mt-2 text-xs text-gray-600 group-hover:text-gray-400 transition-colors">
-              <span>View</span>
-              <ArrowRight size={11} />
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      {/* Exits table */}
-      <div className="card p-0 overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800/80">
-          <h2 className="text-sm font-semibold text-gray-300">Last recorded exit status</h2>
-          <Link to="/exits" className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors flex items-center gap-1">
-            Manage <ArrowRight size={12} />
-          </Link>
-        </div>
-        {exitsLoading ? (
-          <div className="px-5 py-8 text-center text-gray-600 text-sm">Loading...</div>
-        ) : exitsError && !exits ? (
-          <p className="p-5 text-sm text-gray-400">Exit status is unavailable. Use Refresh now to retry.</p>
-        ) : !exits || exits.length === 0 ? (
-          <div className="px-5 py-10 text-center">
-            <Globe size={28} className="mx-auto text-gray-700 mb-2" />
-            <p className="text-gray-500 text-sm">No exits configured</p>
-            <Link to="/exits" className="btn-primary mt-3 text-xs inline-flex">
-              Add your first exit
+      <section className="telemetry" aria-label="Gateway statistics">
+        {stats?.tls && stats.tls.limit > 0 && <Capacity {...stats.tls} />}
+        <div className="counts">
+          {counts.map(({ title, value, to, Icon }) => (
+            <Link key={to} to={to}><span><Icon size={16} />{title}</span>
+              <strong>{value?.toLocaleString() ?? '—'}</strong><ArrowRight size={15} />
             </Link>
+          ))}
+        </div>
+      </section>
+      <div className="overview-grid">
+        <section className="card inventory" aria-labelledby="exit-list">
+          <div className="section-heading">
+            <h2 id="exit-list">VPN exits</h2>
+            <Link to="/exits">Manage exits <ArrowRight size={14} /></Link>
           </div>
-        ) : (
-          <div>
-            {exits.map((exit, i) => (
-              <div
-                key={exit.id}
-                className={`flex items-start justify-between gap-3 px-5 py-3 ${
-                  i < exits.length - 1 ? 'border-b border-gray-800/50' : ''
-                } hover:bg-gray-800/30 transition-colors`}
-              >
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="mt-1.5 shrink-0">
-                    <StatusDot status={exit.status} />
-                  </div>
-                  <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <div className="font-medium text-sm text-white">{exit.name}</div>
-                    <div className="text-xs text-gray-500 mt-0.5">
-                      {[exit.provider, exit.protocol, exit.country, exit.city].filter(Boolean).join(' · ')}
-                    </div>
-                    {exit.public_ip && <div className="mt-1 font-mono text-xs text-gray-400">Public IP {exit.public_ip}</div>}
-                  </div>
-                </div>
-                <div className="shrink-0">
-                  <ExitStatusBadge status={exit.status} />
-                </div>
-              </div>
-            ))}
+          <div className="inventory-tools">
+            <p className="help">Last recorded status</p>
+            {(unhealthy.length > 0 || issuesOnly) && <button aria-pressed={issuesOnly} onClick={() => setIssuesOnly(!issuesOnly)}>
+              {issuesOnly ? 'Show all exits' : `${unhealthy.length} unhealthy`}
+            </button>}
           </div>
-        )}
+          {!exits ? <p className="blank">{inventory.isLoading ? 'Loading exits…' : 'Exit status unavailable'}</p>
+            : !rows?.length ? <p className="blank">{issuesOnly ? 'No unhealthy exits' : <Link to="/exits">Add your first VPN exit</Link>}</p>
+            : <ul>{rows.map(exit => (
+              <li key={exit.id}>
+                <Link to={'/exits?q=' + encodeURIComponent(exit.name)}>
+                  <span className="node"><Globe size={18} /></span>
+                  <div>
+                    <strong>{exit.name}</strong>
+                    <p>{[exit.provider, exit.protocol, exit.country, exit.city].filter(Boolean).join(' · ')}</p>
+                  </div>
+                  <code>{exit.public_ip || '—'}</code>
+                  <div className="exit-state">
+                    <span className={exit.status === 'running' ? 'badge-green' : exit.status === 'unhealthy' ? 'badge-yellow' : 'badge-gray'}>
+                      {exit.status.replace(/_/g, ' ')}
+                    </span>
+                    {!exit.enabled && <p>Disabled</p>}
+                  </div>
+                </Link>
+              </li>
+            ))}</ul>}
+        </section>
+        <div className="tools">
+          <RouteTest />
+          <section className="card records">
+            <Link to="/publish"><Upload size={16} />Last publish <ArrowRight size={14} /></Link>
+            {last?.id ? <div>
+              <span className={last.status === 'failed' ? 'badge-red' : last.status === 'success' ? 'badge-green' : 'badge-gray'}>{last.status}</span>
+              <code>{last.version}</code>
+              <p className="help">{new Date(last.created_at).toLocaleString()}</p>
+              {last.message && <p className="help">{last.message}</p>}
+            </div> : <p className="help">{stats ? 'No publish history' : '—'}</p>}
+            <Link to="/access-control"><Shield size={16} />Access control <ArrowRight size={14} /></Link>
+            {policy.error ? <p className="help">Status unavailable</p> : policy.data && <p className="help">
+              {policy.data.mode === 'protected' ? 'Enforcement on' : policy.data.mode === 'unprotected' ? 'Unprotected' : 'Setup required'}
+              {' · '}{policy.data.counts.allowed.toLocaleString()} allowed · {policy.data.counts.denied.toLocaleString()} denied
+            </p>}
+          </section>
+        </div>
       </div>
-
-      {/* Last publish */}
-      {stats?.last_publish?.id ? (
-        <div className="card">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-300">Last Publish</h2>
-            <Link to="/publish" className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors flex items-center gap-1">
-              Publish <ArrowRight size={12} />
-            </Link>
-          </div>
-          <div className="flex items-center gap-3">
-            {stats.last_publish.status === 'success' ? (
-              <CheckCircle size={16} className="text-green-400 flex-shrink-0" />
-            ) : stats.last_publish.status === 'failed' ? (
-              <XCircle size={16} className="text-red-400 flex-shrink-0" />
-            ) : (
-              <RotateCcw size={16} className="text-yellow-400 flex-shrink-0" />
-            )}
-            <div className="flex-1 min-w-0">
-              <span className="text-sm font-mono text-white">{stats.last_publish.version}</span>
-              <span className="text-xs text-gray-500 ml-2">{stats.last_publish.message}</span>
-            </div>
-            <span className="text-xs text-gray-600 flex-shrink-0">
-              {new Date(stats.last_publish.created_at).toLocaleString()}
-            </span>
-          </div>
-        </div>
-      ) : !statsLoading && !statsError && (
-        <div className="card border-dashed text-center py-6">
-          <AlertCircle size={20} className="mx-auto text-gray-700 mb-2" />
-          <p className="text-gray-500 text-sm">No publish history</p>
-          <Link to="/publish" className="btn-primary mt-3 text-xs inline-flex">
-            Publish config
-          </Link>
-        </div>
-      )}
     </div>
   )
 }
