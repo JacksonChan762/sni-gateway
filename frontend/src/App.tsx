@@ -3,16 +3,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   LayoutDashboard, ListFilter, Rss, Globe, Upload, Menu, X, LogOut, Shield,
 } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef } from 'react'
 import Dashboard from './pages/Dashboard'
-import Rules from './pages/Rules'
-import Subscriptions from './pages/Subscriptions'
-import Exits from './pages/Exits'
-import Publish from './pages/Publish'
 import Login from './pages/Login'
 import AccessControl from './pages/AccessControl'
 import { ToastProvider } from './components/Toast'
 import { clearAuth, loadAuth, saveAuth, type AuthState } from './auth'
+
+const Exits = lazy(() => import('./pages/Exits'))
+const Rules = lazy(() => import('./pages/Rules'))
+const Subscriptions = lazy(() => import('./pages/Subscriptions'))
+const Publish = lazy(() => import('./pages/Publish'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -106,15 +107,17 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
       </dialog>
       <main id="main-content" ref={main} tabIndex={-1}>
         <div className="rail content">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/exits" element={<Exits />} />
-            <Route path="/rules" element={<Rules />} />
-            <Route path="/subscriptions" element={<Subscriptions />} />
-            <Route path="/publish" element={<Publish />} />
-            <Route path="/access-control" element={<AccessControl />} />
-            <Route path="*" element={<Navigate replace to="/" />} />
-          </Routes>
+          <Suspense fallback={<p role="status">Loading {pageName ?? 'page'}…</p>}>
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/exits" element={<Exits />} />
+              <Route path="/rules" element={<Rules />} />
+              <Route path="/subscriptions" element={<Subscriptions />} />
+              <Route path="/publish" element={<Publish />} />
+              <Route path="/access-control" element={<AccessControl />} />
+              <Route path="*" element={<Navigate replace to="/" />} />
+            </Routes>
+          </Suspense>
         </div>
       </main>
     </div>

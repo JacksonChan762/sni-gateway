@@ -44,7 +44,7 @@ export default function Rules() {
   }, [folder, foldersQuery.data, selectedFolder])
   const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useQuery({
     queryKey: ['rules', page, querySearch, folder],
-    queryFn: () => getRulesPage(page, querySearch, folder === 'all' ? undefined : folder),
+    queryFn: ({ signal }) => getRulesPage(page, querySearch, folder === 'all' ? undefined : folder, signal),
     placeholderData: keepPreviousData,
   })
   const rules = isPlaceholderData ? [] : data?.rules ?? []

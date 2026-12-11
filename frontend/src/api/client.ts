@@ -182,10 +182,10 @@ export const getExitStatus = (id: number) =>
 // ─── Rules ───────────────────────────────────────────────────────────────────
 
 export const getRules = () => api.get<Rule[]>('/rules?source=manual').then(r => r.data)
-export const getRulesPage = (page: number, search: string, folder?: number | 'unfiled') => {
+export const getRulesPage = (page: number, search: string, folder?: number | 'unfiled', signal?: AbortSignal) => {
   const params = new URLSearchParams({ source: 'manual', page: String(page), limit: '50', q: search })
   if (folder !== undefined) params.set('folder_id', String(folder))
-  return api.get<{ rules: Rule[]; total: number; page: number; limit: number }>(`/rules?${params}`).then(r => r.data)
+  return api.get<{ rules: Rule[]; total: number; page: number; limit: number }>(`/rules?${params}`, { signal }).then(r => r.data)
 }
 export const createRule = (data: Partial<Rule>) => api.post<Rule>('/rules', data).then(r => r.data)
 export const createRulesBulk = (rules: Partial<Rule>[]) =>
