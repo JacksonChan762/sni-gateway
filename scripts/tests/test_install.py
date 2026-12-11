@@ -29,7 +29,8 @@ class InstallTests(unittest.TestCase):
         fake_docker = binaries / 'docker'
         fake_docker.write_text('''#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
-if [[ "$*" == 'compose up -d --build --remove-orphans --wait --wait-timeout 180' && "${FAIL_UP:-}" == 1 ]]; then exit 1; fi
+if [[ "$*" == 'compose pull backend' && "${FAIL_PULL:-}" == 1 ]]; then exit 1; fi
+if [[ "$*" == 'compose up -d --no-build --remove-orphans --wait --wait-timeout 180' && "${FAIL_UP:-}" == 1 ]]; then exit 1; fi
 ''')
         fake_docker.chmod(0o755)
         self.log = self.root / 'docker.log'
@@ -51,17 +52,32 @@ if [[ "$*" == 'compose up -d --build --remove-orphans --wait --wait-timeout 180'
         self.assertIn('\nGEOIP_AUTO_UPDATE=true\n', content)
         self.assertNotIn('CONTROL_D_API_TOKEN', content)
         self.assertIn('docs/ACCESS-CONTROL.md', result.stdout)
-        self.assertIn('Keep a manual IP or CIDR active', result.stdout)
+        self.assertIn('country-only access is not private authentication', result.stdout)
         self.assertNotIn(content.split('ADMIN_PASSWORD=')[1].splitlines()[0], result.stdout)
         calls = self.log.read_text().splitlines()
-        self.assertEqual(calls[:4], [
+        self.assertEqual(calls[:5], [
             'compose version', 'compose config --quiet',
             f'image inspect {SINGBOX_IMAGE}',
-            'compose up -d --build --remove-orphans --wait --wait-timeout 180',
+            'compose pull backend',
+            'compose up -d --no-build --remove-orphans --wait --wait-timeout 180',
         ])
-        self.assertEqual(len(calls), 6)
-        self.assertIn('SELECT name FROM exits', calls[4])
-        self.assertIn('UPDATE exits SET status', calls[5])
+        self.assertEqual(len(calls), 7)
+        self.assertIn('SELECT name FROM exits', calls[5])
+        self.assertIn('UPDATE exits SET status', calls[6])
+
+    def test_pull_failure_never_builds_or_starts(self):
+        self.env['FAIL_PULL'] = '1'
+        self.assertNotEqual(self.install().returncode, 0)
+        calls = self.log.read_text().splitlines()
+        self.assertIn('compose pull backend', calls)
+        self.assertFalse(any('build' in call or 'up -d' in call for call in calls))
+
+    def test_explicit_source_build_uses_local_tag(self):
+        result = self.install('--source-build')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text()
+        self.assertIn('build --pull -f backend/Dockerfile -t sni-gateway-local:dev .', calls)
+        self.assertNotIn('compose pull backend', calls)
 
     def test_existing_credentials_are_preserved(self):
         control_d_token = 'test-control-d-token'

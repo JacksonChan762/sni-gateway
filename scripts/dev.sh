@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 echo "==> Starting backend and database..."
-docker compose up -d --build --remove-orphans --wait postgres backend
+./sni-gateway.sh install --source-build
 
 echo "==> Starting frontend dev server..."
 cd frontend

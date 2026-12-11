@@ -249,7 +249,7 @@ export default function Rules() {
         </div>
       ) : (
         <div className="card p-0 overflow-hidden">
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Routing rules" tabIndex={0} className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-800/80">
@@ -514,8 +514,8 @@ function RuleFormModal({
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="label">Match Type</label>
-              <select
+              <label className="label" htmlFor="rules-match-type">Match Type</label>
+              <select id="rules-match-type"
                 className="select"
                 value={form.type}
                 onChange={e => set('type', e.target.value as RuleFormType)}
@@ -526,8 +526,8 @@ function RuleFormModal({
               </select>
             </div>
             <div>
-              <label className="label">Priority</label>
-              <input
+              <label className="label" htmlFor="rules-priority">Priority</label>
+              <input id="rules-priority"
                 className="input"
                 type="number"
                 min={1}
@@ -538,8 +538,8 @@ function RuleFormModal({
             </div>
           </div>
           <div>
-            <label className="label">Exit</label>
-            <select
+            <label className="label" htmlFor="rules-exit">Exit</label>
+            <select id="rules-exit"
               className="select"
               value={form.exit_id ?? ''}
               onChange={e => set('exit_id', e.target.value ? parseInt(e.target.value) : null)}

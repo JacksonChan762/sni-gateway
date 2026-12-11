@@ -39,7 +39,7 @@ function Sidebar({ username, onLogout, onNavigate, onClose }: {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-3 border-b border-gray-800/80 px-5 py-5">
         <div aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
-          S
+          <Shield size={18} />
         </div>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">SNI Gateway</span>
         {onClose && (
@@ -82,6 +82,11 @@ function Sidebar({ username, onLogout, onNavigate, onClose }: {
 
 function Workspace({ username, onLogout }: { username: string; onLogout: () => void }) {
   const { pathname } = useLocation()
+  const pageName = navItems.find(item => item.to === pathname)?.label
+  useEffect(() => {
+    document.title = pageName ? pageName + ' · SNI Gateway' : 'SNI Gateway'
+    return () => { document.title = 'SNI Gateway' }
+  }, [pageName])
   const previousPath = useRef(pathname)
   const drawer = useRef<HTMLDialogElement>(null)
   const main = useRef<HTMLElement>(null)
@@ -129,14 +134,14 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
             }}>
             <Menu size={20} aria-hidden="true" />
           </button>
-          <span className="font-semibold text-white">SNI Gateway</span>
+          <span className="font-semibold text-white">{pageName ?? 'SNI Gateway'}</span>
           <button type="button" aria-label="Sign out" onClick={onLogout} className="btn-ghost min-h-11 min-w-11 justify-center p-0 hover:text-red-400">
             <LogOut size={17} aria-hidden="true" />
           </button>
         </header>
 
         <main id="main-content" ref={main} tabIndex={-1} className="flex-1 overflow-y-auto">
-          <div className="max-w-6xl p-4 sm:p-6">
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-7 sm:py-8 xl:px-10">
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/exits" element={<Exits />} />

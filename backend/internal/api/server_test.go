@@ -62,3 +62,17 @@ func TestDashboardStatsReportsConfiguredTLSLimit(t *testing.T) {
 		t.Fatalf("TLS stats = %+v, want %+v", stats.TLS, want)
 	}
 }
+
+func TestLivenessAndReadinessBeforeIngressStarts(t *testing.T) {
+	server := NewServer(&config.Config{}, nil, nil, nil, &gateway.Server{}, nil)
+	for path, want := range map[string]int{"/health": 200, "/ready": 503} {
+		response, err := server.app.Test(httptest.NewRequest(http.MethodGet, path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("%s: %d", path, response.StatusCode)
+		}
+	}
+}

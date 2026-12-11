@@ -61,3 +61,40 @@ func TestGeoDownloadFallbackAndInvalidDatabasePreserved(t *testing.T) {
 		t.Fatalf("temporary file leaked: %v, %v", matches, err)
 	}
 }
+
+func TestFallbackReusesOnlyUsablePreviousMonth(t *testing.T) {
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	for _, fresh := range []bool{true, false} {
+		calls := make(chan string, 4)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls <- r.URL.Path; http.NotFound(w, r) }))
+		g := NewGeoIP(filepath.Join(t.TempDir(), "country.mmdb"), 45*24*time.Hour, true)
+		expires := now
+		if fresh {
+			expires = now.Add(time.Hour)
+		}
+		g.active.Store(&geoSnapshot{builtAt: now.AddDate(0, -1, 0), expires: expires})
+		for i := 0; i < 2; i++ {
+			month, err := g.update(context.Background(), server.Client(), server.URL+"/", now)
+			if fresh && (err != nil || month != "2026-01") {
+				t.Fatal(month, err)
+			}
+			if !fresh && err == nil {
+				t.Fatal("expired fallback reused")
+			}
+		}
+		server.Close()
+		close(calls)
+		var paths []string
+		for path := range calls {
+			paths = append(paths, path)
+		}
+		current, prior := "/dbip-country-lite-2026-02.mmdb.gz", "/dbip-country-lite-2026-01.mmdb.gz"
+		want := []string{current, current}
+		if !fresh {
+			want = []string{current, prior, current, prior}
+		}
+		if !reflect.DeepEqual(paths, want) {
+			t.Fatal(paths)
+		}
+	}
+}

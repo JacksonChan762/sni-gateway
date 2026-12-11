@@ -101,8 +101,38 @@ func TestAccessChecksRealPeersOnBothPorts(t *testing.T) {
 			if len(dials) != 1 || <-dials != "approved.example" {
 				t.Fatal("unexpected exit admission")
 			}
-			if got := server.AccessStats(); got != (AccessStats{Allowed: 2, Denied: 4}) {
+			if got := server.AccessStats(); got != (AccessStats{Allowed: 2, Denied: 4, ExitDialFailures: 1}) {
 				t.Fatalf("access counts = %+v", got)
+			}
+		})
+	}
+}
+
+func TestIngressReadinessTracksListeners(t *testing.T) {
+	for _, listener := range []string{"http", "tls"} {
+		t.Run(listener, func(t *testing.T) {
+			s := &Server{HTTPAddr: "127.0.0.1:0", TLSAddr: "127.0.0.1:0"}
+			if s.Ready() {
+				t.Fatal("ready before start")
+			}
+			if err := s.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if !s.Ready() {
+				t.Fatal("listeners not ready")
+			}
+			if listener == "http" {
+				s.httpListener.Close()
+			} else {
+				s.listener.Close()
+			}
+			deadline := time.Now().Add(time.Second)
+			for s.Ready() && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			if s.Ready() {
+				t.Fatal("stopped listener still ready")
 			}
 		})
 	}

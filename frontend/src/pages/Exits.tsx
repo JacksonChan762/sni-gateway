@@ -1105,22 +1105,22 @@ function ExitFormModal({
             city={form.city} providerMode={providerMode} onChange={selectLocation} />
           {form.protocol === 'openvpn' ? <div className="space-y-3">
             {!providerMode && <div>
-              <label className="label">OpenVPN profile *</label>
-              <textarea className="input font-mono text-xs min-h-[180px]" value={form.openvpn_profile}
+              <label className="label" htmlFor="exits-openvpn-profile">OpenVPN profile *</label>
+              <textarea id="exits-openvpn-profile" className="input font-mono text-xs min-h-[180px]" value={form.openvpn_profile}
                 placeholder={'client\ndev tun\nremote 203.0.113.10 1194\n<ca>\n...\n</ca>'}
                 onChange={e => setForm(f => ({ ...f, openvpn_profile: e.target.value }))} />
               <p className="text-xs text-gray-600 mt-1">Embed CA, client certificate, and keys in the profile. External file paths are not supported.</p>
             </div>}
-            {(!providerMode || !['airvpn', 'vpnsecure'].includes(form.provider)) && <div><label className="label">OpenVPN username {!providerMode ? '(if required)' : '*'}</label><input className="input" value={form.openvpn_user}
+            {(!providerMode || !['airvpn', 'vpnsecure'].includes(form.provider)) && <div><label className="label" htmlFor="exits-openvpn-username">OpenVPN username {!providerMode ? '(if required)' : '*'}</label><input id="exits-openvpn-username" className="input" value={form.openvpn_user}
               onChange={e => setForm(f => ({ ...f, openvpn_user: e.target.value }))} /></div>}
-            {(!providerMode || !['airvpn', 'vpnsecure'].includes(form.provider)) && <div><label className="label">OpenVPN password {!providerMode || form.provider === 'ivpn' ? '(if required)' : '*'}</label><input className="input" type="password" value={form.openvpn_password}
+            {(!providerMode || !['airvpn', 'vpnsecure'].includes(form.provider)) && <div><label className="label" htmlFor="exits-openvpn-password">OpenVPN password {!providerMode || form.provider === 'ivpn' ? '(if required)' : '*'}</label><input id="exits-openvpn-password" className="input" type="password" value={form.openvpn_password}
               onChange={e => setForm(f => ({ ...f, openvpn_password: e.target.value }))} /></div>}
             {providerMode && ['airvpn', 'cyberghost', 'vpnsecure', 'vpn unlimited'].includes(form.provider) && <>
-              <div><label className="label">Client certificate *</label><textarea className="input font-mono text-xs min-h-24" value={form.openvpn_cert}
+              <div><label className="label" htmlFor="exits-client-certificate">Client certificate *</label><textarea id="exits-client-certificate" className="input font-mono text-xs min-h-24" value={form.openvpn_cert}
                 placeholder="Paste PEM certificate" onChange={e => setForm(f => ({ ...f, openvpn_cert: e.target.value }))} /></div>
-              <div><label className="label">{form.provider === 'vpnsecure' ? 'Encrypted client key *' : 'Client key *'}</label><textarea className="input font-mono text-xs min-h-24" value={form.openvpn_key}
+              <div><label className="label" htmlFor="exits-openvpn-key">{form.provider === 'vpnsecure' ? 'Encrypted client key *' : 'Client key *'}</label><textarea id="exits-openvpn-key" className="input font-mono text-xs min-h-24" value={form.openvpn_key}
                 placeholder="Paste PEM private key" onChange={e => setForm(f => ({ ...f, openvpn_key: e.target.value }))} /></div>
-              <div><label className="label">Key passphrase {form.provider === 'vpnsecure' ? '*' : '(if encrypted)'}</label><input className="input" type="password" value={form.openvpn_key_passphrase}
+              <div><label className="label" htmlFor="exits-key-passphrase">Key passphrase {form.provider === 'vpnsecure' ? '*' : '(if encrypted)'}</label><input id="exits-key-passphrase" className="input" type="password" value={form.openvpn_key_passphrase}
                 onChange={e => setForm(f => ({ ...f, openvpn_key_passphrase: e.target.value }))} /></div>
             </>}
           </div> : <section aria-labelledby={`${formId}-wireguard`}>
