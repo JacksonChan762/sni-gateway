@@ -2,9 +2,9 @@ name: Backend checks
 on:
   push:
     branches: [main]
-    paths: ['docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
+    paths: ['scripts/test-backend-image.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
   pull_request:
-    paths: ['docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
+    paths: ['scripts/test-backend-image.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
 permissions:
   contents: read
 jobs:
@@ -37,13 +37,6 @@ jobs:
           go test -count=1 -v ./...
           go vet ./...
           go test -race -count=1 ./...
-      - name: Format review
-        if: always()
-        working-directory: backend
-        run: |
-          git diff --name-only
-          gofmt -w cmd internal
-          git diff -U1 -- '*.go'
       - name: Check dependency advisories
         if: always()
         working-directory: backend
@@ -81,7 +74,10 @@ jobs:
           EXIT_HEALTH_INTERVAL=60s EXIT_FAILOVER=west=east docker compose config --quiet
       - name: Build the local gateway image
         run: docker build --pull -f backend/Dockerfile -t sni-gateway:check .
+      - name: Test migration, retained data and graceful shutdown twice
+        run: bash scripts/test-backend-image.sh
       - name: Scan runtime dependencies
+        if: always()
         uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78
         with:
           image-ref: sni-gateway:check

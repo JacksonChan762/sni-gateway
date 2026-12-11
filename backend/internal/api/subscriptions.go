@@ -148,7 +148,21 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 		sub.IntervalMinutes = req.IntervalMinutes
 	}
 
-	if err := db.DB.Save(&sub).Error; err != nil {
+	// Update only settings so a concurrent sync cannot lose its status, and
+	// delete disabled rules in the same transaction as the subscription edit.
+	if err := db.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&sub).Select("Name", "URL", "ExitID", "Enabled", "IntervalMinutes", "UpdatedAt").Updates(&sub)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		if !sub.Enabled {
+			return tx.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	h.generator.InvalidatePending()
@@ -160,10 +174,6 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 		}
 	} else {
 		h.manager.Unschedule(sub.ID)
-		if err := db.DB.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error; err != nil {
-			return err
-		}
-		h.generator.InvalidatePending()
 		if h.generator != nil {
 			if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
 				return c.Status(500).JSON(fiber.Map{"error": err.Error()})

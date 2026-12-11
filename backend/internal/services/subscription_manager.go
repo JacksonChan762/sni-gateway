@@ -56,7 +56,7 @@ func (sm *SubscriptionManager) Cancel() {
 	sm.stopping = true
 	sm.cancel()
 	sm.mu.Unlock()
-	}
+}
 
 func (sm *SubscriptionManager) Stop() {
 	sm.Cancel()

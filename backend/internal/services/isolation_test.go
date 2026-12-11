@@ -36,3 +36,21 @@ func TestMergeOwnSubscriptionOnly(t *testing.T) {
 		t.Fatal("accepted unrelated source")
 	}
 }
+
+func TestRouteRevisionIgnoresPresentationFields(t *testing.T) {
+	id := uint(2)
+	snapshot := routeSnapshot{
+		Rules: []models.Rule{{ID: 1, Type: "exact", Pattern: "a.example", ExitID: &id, Priority: 10, Enabled: true}},
+		Exits: []models.Exit{{ID: id, Name: "west", Enabled: true}},
+	}
+	before := routeDigest(snapshot)
+	snapshot.Rules[0].FolderID = &id
+	snapshot.Exits[0].Status = "running"
+	if before != routeDigest(snapshot) {
+		t.Fatal("presentation-only change invalidated revision")
+	}
+	snapshot.Rules[0].Priority++
+	if before == routeDigest(snapshot) {
+		t.Fatal("routing change missed")
+	}
+}

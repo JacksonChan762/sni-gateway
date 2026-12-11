@@ -2,11 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"testing"
-	"io"
 	"strings"
+	"testing"
 	"time"
 
 	"sni-gateway/internal/config"
@@ -54,17 +54,27 @@ func TestDashboardStatsReportsConfiguredTLSLimit(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("dashboard stats returned status %d", response.StatusCode)
 	}
-	for _,authorized:=range []bool{false,true}{
-		req:=httptest.NewRequest(http.MethodGet,"/api/metrics",nil)
-		if authorized{req.Header.Set("Authorization","Bearer "+signed)}
-		resp,err:=server.app.Test(req)
-		if err!=nil{t.Fatal(err)}
-		body,err:=io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err!=nil{t.Fatal(err)}
+	for _, authorized := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, "/api/metrics", nil)
 		if authorized {
-			if resp.StatusCode!=200||!strings.Contains(string(body),"sni_tls_limit 4096")||!strings.Contains(string(body),"sni_heap_bytes")||strings.Contains(string(body),signed){t.Fatal("metrics",resp.StatusCode,string(body))}
-		}else if resp.StatusCode==200||strings.Contains(string(body),"sni_tls_limit"){t.Fatal("metrics require authentication")}
+			req.Header.Set("Authorization", "Bearer "+signed)
+		}
+		resp, err := server.app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if authorized {
+			if resp.StatusCode != 200 || !strings.Contains(string(body), "sni_tls_limit 4096") || !strings.Contains(string(body), "sni_heap_bytes") || strings.Contains(string(body), signed) {
+				t.Fatal("metrics", resp.StatusCode, string(body))
+			}
+		} else if resp.StatusCode == 200 || strings.Contains(string(body), "sni_tls_limit") {
+			t.Fatal("metrics require authentication")
+		}
 	}
 	var stats struct {
 		TLS gateway.TLSStats `json:"tls"`

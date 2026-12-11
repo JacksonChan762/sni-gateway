@@ -3,6 +3,7 @@ package services
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,21 +56,77 @@ func NewRoutePublisher(path string) (*RoutePublisher, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	table, err := tableFromSnapshot(data)
+	table, digest, err := tableFromSnapshot(data)
 	if err != nil {
 		return nil, fmt.Errorf("load published routes: %w", err)
 	}
 	p.active.Store(table)
-	p.published = sha256.Sum256(data)
+	p.published = digest
 	return p, nil
 }
 
-func tableFromSnapshot(data []byte) (*RoutingTable, error) {
+func tableFromSnapshot(data []byte) (*RoutingTable, [32]byte, error) {
 	var snapshot routeSnapshot
 	if err := json.Unmarshal(data, &snapshot); err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
-	return NewRoutingTable(snapshot.Rules, snapshot.Exits)
+	table, err := NewRoutingTable(snapshot.Rules, snapshot.Exits)
+	return table, routeDigest(snapshot), err
+}
+
+// The snapshot queries and subscription merge share a deterministic order.
+// Hash only routing fields so a folder move, timestamps or JSON indentation
+// cannot create a pending change. Reuse one scratch buffer across all rows.
+func routeDigest(s routeSnapshot) [32]byte {
+	h := sha256.New()
+	buf := make([]byte, 0, 384)
+	number := func(n uint) { buf = binary.AppendUvarint(buf, uint64(n)) }
+	field := func(value string) {
+		number(uint(len(value)))
+		buf = append(buf, value...)
+	}
+	ref := func(id *uint) {
+		if id == nil {
+			number(0)
+		} else {
+			number(*id)
+		}
+	}
+	flag := func(value bool) {
+		if value {
+			number(1)
+		} else {
+			number(0)
+		}
+	}
+	flush := func() {
+		h.Write(buf)
+		buf = buf[:0]
+	}
+	number(uint(len(s.Rules)))
+	for _, rule := range s.Rules {
+		number(rule.ID)
+		field(rule.Pattern)
+		field(rule.Type)
+		ref(rule.ExitID)
+		buf = binary.AppendVarint(buf, int64(rule.Priority))
+		field(rule.Source)
+		ref(rule.SubID)
+		flag(rule.Enabled)
+		flush()
+	}
+	number(uint(len(s.Exits)))
+	for _, exit := range s.Exits {
+		number(exit.ID)
+		field(exit.Name)
+		field(exit.Runtime)
+		flag(exit.Enabled)
+		flush()
+	}
+	flush()
+	var digest [32]byte
+	h.Sum(digest[:0])
+	return digest
 }
 
 // readRoutes uses one consistent database view. A nonzero subscription ID
@@ -248,7 +305,7 @@ func (p *RoutePublisher) commit(snapshot routeSnapshot, partial bool) (string, e
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(data)
+	digest := routeDigest(snapshot)
 	if partial && digest == p.published {
 		return "", nil
 	}
@@ -285,7 +342,7 @@ func (p *RoutePublisher) Rollback() error {
 	if err != nil {
 		return err
 	}
-	table, err := tableFromSnapshot(data)
+	table, digest, err := tableFromSnapshot(data)
 	if err != nil {
 		return err
 	}
@@ -300,7 +357,7 @@ func (p *RoutePublisher) Rollback() error {
 		return errors.Join(err, writePrivateFile(p.path, current))
 	}
 	p.active.Store(table)
-	p.published = sha256.Sum256(data)
+	p.published = digest
 	p.pendingUntil = time.Time{}
 	return nil
 }
@@ -317,11 +374,7 @@ func (p *RoutePublisher) HasPendingChanges() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	data, err := json.MarshalIndent(snapshot, "", "  ")
-	if err != nil {
-		return false, err
-	}
-	p.pending = sha256.Sum256(data) != p.published
+	p.pending = routeDigest(snapshot) != p.published
 	p.pendingUntil = time.Now().Add(5 * time.Minute)
 	return p.pending, nil
 }

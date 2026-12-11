@@ -157,6 +157,26 @@ After migration the backend creates the rule exit index and the GIN trigram inde
 
 The dashboard reads the counts and latest publication in one PostgreSQL statement. On database errors, `GET /api/stats` returns HTTP 503 and the UI marks cached readings as stale.
 
+## Backend v2 operations
+
+The existing Compose services, ports, volumes, route snapshots and PostgreSQL tables remain in use. No Redis or extra service is required. The Compose image tag still selects the previous release until you explicitly select an image built from this branch. Back up the database and published routes before upgrading. Keep the previous image tag for rollback.
+
+| Optional setting | Default | Meaning |
+| --- | --- | --- |
+| `DB_MAX_OPEN_CONNS` / `DB_MAX_IDLE_CONNS` | 16 / 4 | Application pool limits. A temporary maintenance connection builds indexes. |
+| `DB_CONN_MAX_IDLE_TIME` / `DB_CONN_MAX_LIFETIME` | 5m / 1h | Retire idle and aging connections. |
+| `DB_STATEMENT_TIMEOUT` | 60s | Per SQL statement in the application pool. The DSN value takes precedence unless this variable is set. Migrations and concurrent index builds use the DSN. |
+| `EXIT_HEALTH_INTERVAL` | 0 | Set at least 30s to check enabled running or unhealthy exits via SOCKS and HTTPS. Probes use api.ipify.org and, on failure, checkip.amazonaws.com. Each service contacted sees the exit IP. |
+| `EXIT_AUTO_RECOVER` | false | With health checks enabled, retry a running VPN runtime after three consecutive failed checks. Cooldowns grow from one to 30 minutes. A successful probe resets the backoff. Stopped containers are left alone. |
+| `EXIT_FAILOVER` | empty | With health checks enabled, configure one-hop mappings such as `west=east,jp=sg`. A failed initial SOCKS connection can retry once through a published backup with a successful probe within two intervals. This can change the source IP and region. No direct fallback or replay of existing traffic. |
+| `HISTORY_RETENTION_DAYS` | 0 | Keep all history. Positive values delete expired exit events and publication history on startup and daily, retaining the latest publication. This does not rotate container logs. |
+
+- **Monitoring.** Scrape `GET /api/metrics` on the admin listener using a current admin bearer JWT. Renew the credential before expiry. Keep it private. Counters include process CPU on Linux, Go memory, connection and byte totals, SQL pool waits, dial failures and failovers. Probe duration measures the complete HTTPS check through the exit. Check probe age alongside success.
+- **Pagination.** Request `GET /api/rules?cursor=start&limit=50`. Send the returned `next_cursor` with the same filters until empty. Avoid mixing cursor and page. Existing array and page clients retain their responses. Cursor pages reflect live data, so restart traversal after changing priorities.
+- **Subscriptions.** Four different feeds may download concurrently. Each sync publishes only its own rules and required exits over the last published snapshot. Publish renamed exits manually first. Empty or invalid feeds keep previous rules. A drop greater than 50% requires review. Call `POST /api/subscriptions/{id}/sync` to obtain HTTP 409 with counts and a SHA-256 digest. Review the downloaded file before repeating that request with `X-Confirm-Subscription-SHA256` set to the reviewed digest. A changed file requires a new review. The existing UI can initiate sync. Confirmation uses the API.
+- **Drafts.** Route tests reuse a separate compiled draft for up to 30 seconds. Routing writes invalidate local caches immediately. Pending status uses a digest of routing fields and rechecks external database changes within five minutes. Run a single gateway writer per snapshot volume.
+- **Load checks.** CI holds 1,000, 5,000 and 10,000 simultaneous loopback connections against an in-memory echo peer and benchmarks routing through up to 200,000 synthetic rules. Run `SNI_LOAD_TEST=1 go test -v -run TestLoopbackRelayLoad ./internal/gateway` from backend on a dedicated Linux runner with at least 65,536 file descriptors available. The production connection default remains 2,048.
+
 ## Development checks
 
 Use a current Go 1.27 patch release and Node.js 22.12 or later. CI runs integration tests against a disposable PostgreSQL 16 database. To include these tests locally, set `SNI_TEST_DATABASE_URL` to a dedicated test database where creating the `pg_trgm` extension is allowed.

@@ -74,7 +74,7 @@ func LoadCache(filename string) error {
 }
 
 func StartUpdater(ctx context.Context, filename string, interval time.Duration) <-chan struct{} {
-	done:=make(chan struct{})
+	done := make(chan struct{})
 	if filename == "" || interval <= 0 {
 		close(done)
 		return done

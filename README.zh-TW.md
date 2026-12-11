@@ -159,6 +159,26 @@ curl --noproxy '*' --max-time 30 \
 
 儀表板透過一條 PostgreSQL 查詢取得統計數字及最近一次發佈紀錄。資料庫查詢失敗時，`GET /api/stats` 會回傳 HTTP 503，畫面亦會提示目前顯示的是較早取得的資料。
 
+## Backend v2 維運設定
+
+沿用現有 Compose 服務、連接埠、資料卷、路由快照及 PostgreSQL 資料表，毋須 Redis。Compose 的映像標籤仍指向舊版，需自行選用本分支建置的映像才會啟用新版。升級前請備份資料庫和已發佈的路由，並保留原有映像標籤以便還原。
+
+| 選用設定 | 預設 | 用途 |
+| --- | --- | --- |
+| `DB_MAX_OPEN_CONNS` / `DB_MAX_IDLE_CONNS` | 16 / 4 | 應用程式連線池上限及閒置上限。建立索引時另用一條臨時維護連線。 |
+| `DB_CONN_MAX_IDLE_TIME` / `DB_CONN_MAX_LIFETIME` | 5m / 1h | 連線最長閒置時間及使用期限。 |
+| `DB_STATEMENT_TIMEOUT` | 60s | 每條 SQL 的執行時限。未設定時優先採用資料庫連線字串內的值。遷移和索引建立沿用連線字串設定。 |
+| `EXIT_HEALTH_INTERVAL` | 0 | 設定至少 30s 才會定期透過 VPN 出口檢查 HTTPS 連通性。先查 api.ipify.org，失敗再查 checkip.amazonaws.com。服務會看到出口 IP。 |
+| `EXIT_AUTO_RECOVER` | false | 需啟用定期檢查。連續三次失敗才嘗試重啟仍運行的 VPN 容器。重試間隔由 1 分鐘倍增至最多 30 分鐘，檢查成功後重設。已停止的容器維持原狀。 |
+| `EXIT_FAILOVER` | 留空 | 需啟用定期檢查。可設定 `west=east,jp=sg`。主出口建立 SOCKS 連線失敗時，可透過已發佈且最近兩個檢查週期內通過檢查的後備出口重試一次。出口地區及 IP 可能改變。既有連線不會重播，也不會改用直連。 |
+| `HISTORY_RETENTION_DAYS` | 0 | 預設保留所有紀錄。正整數會在啟動及每天清理過期的出口事件和發佈歷史，保留最近一次發佈紀錄。容器日誌另行管理。 |
+
+- **監控**　使用管理介面的 `GET /api/metrics` 及有效的管理員 Bearer JWT 擷取 Prometheus 指標。請妥善保存並在到期前更新憑證。包括 Linux 程序 CPU、Go 記憶體、連線及流量、資料庫等待、出口失敗和後備切換。延遲是經出口完成 HTTPS 檢查所需的時間，請同時查看檢查結果及距今時間。
+- **分頁**　先呼叫 `GET /api/rules?cursor=start&limit=50`，沿用相同篩選條件並將 `next_cursor` 傳入下一次的 `cursor`，直至傳回空字串。不要混用頁碼和游標。原有陣列及頁碼格式保留。修改優先次序後請重新查詢。
+- **訂閱**　最多並行下載四個不同來源。自動發佈僅更新該訂閱與必要出口，保留已發佈的手動規則。重新命名出口後請先手動發佈。無有效規則時保留舊清單。數量減少超過一半時，呼叫 `POST /api/subscriptions/{id}/sync` 可取得 HTTP 409、前後數量及 SHA-256。核對原始檔案後，透過 `X-Confirm-Subscription-SHA256` 標頭提交已審核的摘要，再呼叫同一 API。檔案改變後須重新確認。現有介面可發起同步，大幅刪減的確認透過 API 進行。
+- **草稿**　路由測試的獨立快取有效期為 30 秒。應用程式修改路由後會即時清除快取。待發佈狀態比對路由內容摘要，最多五分鐘重新檢查一次外部資料庫變更。每個快照資料卷只應供一個寫入實例使用。
+- **壓力測試**　CI 使用本機模擬出口測試 1,000、5,000 和 10,000 條並行連線，另測最多 20 萬條模擬規則。可於具備至少 65,536 個可用檔案描述符的獨立 Linux 測試機，在 backend 目錄執行 `SNI_LOAD_TEST=1 go test -v -run TestLoopbackRelayLoad ./internal/gateway`。正式環境預設連線上限維持 2,048。
+
 ## 開發驗證
 
 建議使用 Go 1.27 最新修補版本及 Node.js 22.12 或以上。CI 會以獨立的 PostgreSQL 16 資料庫執行整合測試。在本機執行時，可設定 `SNI_TEST_DATABASE_URL` 指向允許建立 `pg_trgm` 的專用測試資料庫。
