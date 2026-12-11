@@ -13,6 +13,9 @@ func EnsureRuleIndexes(ctx context.Context, database *gorm.DB) error {
 	conn := database.WithContext(ctx)
 	for _, statement := range []string{
 		"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_rules_exit_id ON rules (exit_id)",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_rules_cursor ON rules (priority DESC, id ASC)",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_rules_source_cursor ON rules (source, priority DESC, id ASC)",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_rules_subscription ON rules (sub_id, id) WHERE source = 'subscription'",
 		"CREATE EXTENSION IF NOT EXISTS pg_trgm",
 		"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_rules_pattern_trgm ON rules USING gin (pattern gin_trgm_ops)",
 	} {

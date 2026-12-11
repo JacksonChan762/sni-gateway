@@ -1,7 +1,10 @@
 package services
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"log"
+	"sort"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +40,9 @@ type RoutePublisher struct {
 	mu           sync.Mutex // serializes publication, rollback, and pending checks
 	path         string
 	active       atomic.Pointer[RoutingTable]
+	published [32]byte
+	draft *RoutingTable
+	draftUntil time.Time
 	pending      bool
 	pendingUntil time.Time
 }
@@ -54,6 +60,7 @@ func NewRoutePublisher(path string) (*RoutePublisher, error) {
 		return nil, fmt.Errorf("load published routes: %w", err)
 	}
 	p.active.Store(table)
+	p.published = sha256.Sum256(data)
 	return p, nil
 }
 
@@ -65,24 +72,30 @@ func tableFromSnapshot(data []byte) (*RoutingTable, error) {
 	return NewRoutingTable(snapshot.Rules, snapshot.Exits)
 }
 
-func (p *RoutePublisher) snapshot() ([]byte, error) {
+// readRoutes uses one consistent database view. A nonzero subscription ID
+// limits automatic publication to that source, including removals.
+func readRoutes(subID uint, validate bool) (routeSnapshot, error) {
 	var snapshot routeSnapshot
 	var configuredExits []models.Exit
 	err := db.DB.Transaction(func(tx *gorm.DB) error {
-		// Folder assignments belong to the Rules page and carry no routing settings.
-		if err := tx.Omit("FolderID").Where("enabled = true").Order("priority DESC, id ASC").Find(&snapshot.Rules).Error; err != nil {
+		q := tx.Omit("FolderID").Where("enabled = true")
+		if subID != 0 {
+			q = q.Where("source = 'subscription' AND sub_id = ?", subID)
+		}
+		if err := q.Order("priority DESC, id ASC").Find(&snapshot.Rules).Error; err != nil {
 			return err
 		}
-		return tx.Where("enabled = true").Order("id ASC").Find(&configuredExits).Error
+		q = tx.Where("enabled = true").Order("id ASC")
+		if !validate { q = q.Select("id", "name", "runtime", "enabled") }
+		return q.Find(&configuredExits).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return snapshot, err }
 	exitByID := make(map[uint]models.Exit, len(configuredExits))
 	for _, exit := range configuredExits {
 		exitByID[exit.ID] = exit
 		snapshot.Exits = append(snapshot.Exits, models.Exit{ID: exit.ID, Name: exit.Name, Runtime: exit.Runtime, Enabled: exit.Enabled})
 	}
+	if !validate { return snapshot, nil }
 	checked := make(map[uint]bool)
 	for _, rule := range snapshot.Rules {
 		if rule.ExitID == nil {
@@ -94,7 +107,7 @@ func (p *RoutePublisher) snapshot() ([]byte, error) {
 		exit, exists := exitByID[*rule.ExitID]
 		if exists {
 			if exit.Runtime != "sing-box" && exit.Runtime != "gluetun" {
-				return nil, fmt.Errorf("rule %d uses legacy exit %q; edit it with a complete WireGuard configuration", rule.ID, exit.Name)
+				return snapshot, fmt.Errorf("rule %d uses legacy exit %q; edit it with a complete WireGuard configuration", rule.ID, exit.Name)
 			}
 			var err error
 			if exit.Runtime == "gluetun" {
@@ -103,33 +116,103 @@ func (p *RoutePublisher) snapshot() ([]byte, error) {
 				_, err = singbox.BuildExitConfig(exit)
 			}
 			if err != nil {
-				return nil, fmt.Errorf("rule %d uses invalid exit %q: %w", rule.ID, exit.Name, err)
+				return snapshot, fmt.Errorf("rule %d uses invalid exit %q: %w", rule.ID, exit.Name, err)
 			}
 			checked[*rule.ExitID] = true
 		}
 	}
-	if _, err := NewRoutingTable(snapshot.Rules, snapshot.Exits); err != nil {
-		return nil, err
-	}
-	return json.MarshalIndent(snapshot, "", "  ")
+	return snapshot, nil
+}
+
+func compileRoutes(snapshot routeSnapshot) (*RoutingTable, []byte, error) {
+	table, err := NewRoutingTable(snapshot.Rules, snapshot.Exits)
+	if err != nil { return nil, nil, err }
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	return table, data, err
 }
 
 func (p *RoutePublisher) Preview() (string, error) {
-	data, err := p.snapshot()
+	snapshot, err := readRoutes(0, true)
+	if err != nil { return "", err }
+	_, data, err := compileRoutes(snapshot)
 	return string(data), err
 }
 
 func (p *RoutePublisher) Apply() (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	data, err := p.snapshot()
-	if err != nil {
-		return "", err
+	snapshot, err := readRoutes(0, true)
+	if err != nil { return "", err }
+	return p.commit(snapshot, false)
+}
+
+// ApplySubscription never takes manual rules or other subscriptions from the
+// working copy. Only add an exit if required by the incoming subscription.
+func (p *RoutePublisher) ApplySubscription(id uint) error {
+	if id == 0 { return errors.New("missing subscription ID") }
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var live routeSnapshot
+	data, err := os.ReadFile(p.path)
+	if err == nil {
+		if err := json.Unmarshal(data, &live); err != nil { return err }
+	} else if !os.IsNotExist(err) { return err }
+	update, err := readRoutes(id, true)
+	if err != nil { return err }
+	merged, err := mergeSubscription(live, update, id)
+	if err != nil { return err }
+	_, err = p.commit(merged, true)
+	return err
+}
+
+func mergeSubscription(live, update routeSnapshot, id uint) (routeSnapshot, error) {
+	var rules []models.Rule
+	for _, r := range live.Rules {
+		if r.Source != "subscription" || r.SubID == nil || *r.SubID != id {
+			rules = append(rules, r)
+		}
 	}
-	table, err := tableFromSnapshot(data)
-	if err != nil {
-		return "", err
+	required := map[uint]bool{}
+	for _, r := range update.Rules {
+		if r.Source != "subscription" || r.SubID == nil || *r.SubID != id {
+			return live, errors.New("unexpected subscription source")
+		}
+		if r.ExitID != nil { required[*r.ExitID] = true }
+		rules = append(rules, r)
 	}
+	known := map[uint]models.Exit{}
+	names := map[string]uint{}
+	for _, e := range live.Exits { known[e.ID] = e; names[e.Name] = e.ID }
+	for _, e := range update.Exits {
+		if !required[e.ID] { continue }
+		delete(required,e.ID)
+		if previous, ok := known[e.ID]; ok {
+			if previous.Name != e.Name || previous.Runtime != e.Runtime {
+				return live, errors.New("publish the changed exit before syncing")
+			}
+			continue
+		}
+		if _, exists := names[e.Name]; exists {
+			return live, errors.New("publish the replaced exit before syncing")
+		}
+		live.Exits = append(live.Exits, e)
+	}
+	if len(required) != 0 { return live, errors.New("subscription exit is disabled or missing") }
+	sort.Slice(live.Exits,func(i,j int) bool {return live.Exits[i].ID < live.Exits[j].ID})
+	sort.Slice(rules,func(i,j int) bool {
+		if rules[i].Priority == rules[j].Priority { return rules[i].ID < rules[j].ID }
+		return rules[i].Priority > rules[j].Priority
+	})
+	if rules == nil { rules = []models.Rule{} }
+	live.Rules = rules
+	return live,nil
+}
+
+func (p *RoutePublisher) commit(snapshot routeSnapshot, partial bool) (string, error) {
+	table, data, err := compileRoutes(snapshot)
+	if err != nil { return "", err }
+	digest := sha256.Sum256(data)
+	if partial && digest == p.published { return "", nil }
 	old, readErr := os.ReadFile(p.path)
 	if readErr != nil && !os.IsNotExist(readErr) {
 		return "", readErr
@@ -146,8 +229,13 @@ func (p *RoutePublisher) Apply() (string, error) {
 		return "", err
 	}
 	p.active.Store(table)
+	p.published = digest
 	p.pending = false
-	p.pendingUntil = time.Now().Add(30 * time.Second)
+	p.pendingUntil = time.Now().Add(5 * time.Minute)
+	if partial {
+		p.pendingUntil = time.Time{}
+		return "", nil
+	}
 	return string(data), nil
 }
 
@@ -173,6 +261,7 @@ func (p *RoutePublisher) Rollback() error {
 		return errors.Join(err, writePrivateFile(p.path, current))
 	}
 	p.active.Store(table)
+	p.published = sha256.Sum256(data)
 	p.pendingUntil = time.Time{}
 	return nil
 }
@@ -183,22 +272,30 @@ func (p *RoutePublisher) HasPendingChanges() (bool, error) {
 	if time.Now().Before(p.pendingUntil) {
 		return p.pending, nil
 	}
-	data, err := p.snapshot()
-	if err != nil {
-		return false, err
-	}
-	current, err := os.ReadFile(p.path)
-	if os.IsNotExist(err) {
-		p.pending = true
-		p.pendingUntil = time.Now().Add(30 * time.Second)
-		return p.pending, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	p.pending = string(current) != string(data)
-	p.pendingUntil = time.Now().Add(30 * time.Second)
+	// All local routing changes invalidate immediately. Recheck external
+	// edits periodically, without recompiling or rereading the live file.
+	snapshot, err := readRoutes(0, false)
+	if err != nil { return false, err }
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil { return false, err }
+	p.pending = sha256.Sum256(data) != p.published
+	p.pendingUntil = time.Now().Add(5*time.Minute)
 	return p.pending, nil
+}
+
+// DraftTable is immutable and separate from the live routing table. It never
+// holds credentials. Runtime status is fetched for just the matched exit.
+func (p *RoutePublisher) DraftTable() (*RoutingTable,error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.draft != nil && time.Now().Before(p.draftUntil) {return p.draft,nil}
+	snapshot,err := readRoutes(0,false)
+	if err != nil {return nil,err}
+	table,err := NewRoutingTable(snapshot.Rules,snapshot.Exits)
+	if err != nil {return nil,err}
+	p.draft = table
+	p.draftUntil = time.Now().Add(30*time.Second)
+	return table,nil
 }
 
 func (p *RoutePublisher) ExitName(host string) string {
@@ -213,11 +310,14 @@ func (p *RoutePublisher) HasPublishedRoutes() bool {
 func (p *RoutePublisher) InvalidatePending() {
 	p.mu.Lock()
 	p.pendingUntil = time.Time{}
+	p.draft = nil
 	p.mu.Unlock()
 }
 
 func (p *RoutePublisher) WriteHistory(version, status, message, config string) {
-	db.DB.Create(&models.PublishHistory{Version: version, Status: status, Message: message, Config: config})
+	if err := db.DB.Create(&models.PublishHistory{Version: version, Status: status, Message: message, Config: config}).Error; err != nil {
+		log.Printf("Could not record publication: %v", err)
+	}
 }
 
 func writePrivateFile(path string, data []byte) error {

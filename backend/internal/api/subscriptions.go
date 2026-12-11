@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"gorm.io/gorm/clause"
 	"sni-gateway/internal/db"
 	"sni-gateway/internal/models"
 	"sni-gateway/internal/services"
@@ -163,7 +165,7 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 		}
 		h.generator.InvalidatePending()
 		if h.generator != nil {
-			if _, err := h.generator.Apply(); err != nil {
+			if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
 				return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 			}
 		}
@@ -182,19 +184,15 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "not found"})
 	}
 
+	if err := db.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&sub,sub.ID).Error; err != nil {return err}
+		if err := tx.Where("source = 'subscription' AND sub_id = ?",sub.ID).Delete(&models.Rule{}).Error;err!=nil{return err}
+		return tx.Delete(&sub).Error
+	});err!=nil{return err}
 	h.manager.Unschedule(sub.ID)
-
-	// Delete associated rules
-	if err := db.DB.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error; err != nil {
-		return err
-	}
 	h.generator.InvalidatePending()
-
-	if err := db.DB.Delete(&sub).Error; err != nil {
-		return err
-	}
 	if h.generator != nil {
-		if _, err := h.generator.Apply(); err != nil {
+		if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 		}
 	}
@@ -203,7 +201,12 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 
 func (h *SubscriptionHandler) Sync(c *fiber.Ctx) error {
 	id, _ := strconv.Atoi(c.Params("id"))
-	if err := h.manager.SyncSubscription(uint(id)); err != nil {
+	if id <= 0 {return c.Status(400).JSON(fiber.Map{"error":"invalid subscription ID"})}
+	if err := h.manager.SyncConfirmed(uint(id),c.Get("X-Confirm-Subscription-SHA256")); err != nil {
+		var review *services.SyncReview
+		if errors.As(err,&review){
+			return c.Status(409).JSON(fiber.Map{"error":err.Error(),"sha256":review.Digest,"before":review.Before,"after":review.After})
+		}
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"message": "sync completed"})

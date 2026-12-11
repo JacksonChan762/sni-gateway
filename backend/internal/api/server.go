@@ -38,7 +38,7 @@ func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *servic
 	app.Use(logger.New())
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: "*",
-		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
+		AllowHeaders: "Origin, Content-Type, Accept, Authorization, X-Confirm-Subscription-SHA256",
 		AllowMethods: "GET,POST,PUT,DELETE,OPTIONS",
 	}))
 

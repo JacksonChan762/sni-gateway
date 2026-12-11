@@ -36,6 +36,14 @@ jobs:
           go mod tidy -diff
           go test -count=1 -v ./...
           go vet ./...
+          go test -race -count=1 ./...
+      - name: Format review
+        if: always()
+        working-directory: backend
+        run: |
+          git diff --name-only
+          gofmt -w cmd internal
+          git diff -U1 -- '*.go'
       - name: Check dependency advisories
         if: always()
         working-directory: backend

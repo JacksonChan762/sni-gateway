@@ -40,7 +40,8 @@ func (h *RuleHandler) List(c *fiber.Ctx) error {
 	}
 	// Keep the original array response for existing API clients. The UI opts
 	// into a bounded result with page, limit, and q.
-	if c.Query("page") != "" || c.Query("limit") != "" || c.Query("q") != "" {
+	cursor := c.Query("cursor")
+	if cursor != "" || c.Query("page") != "" || c.Query("limit") != "" || c.Query("q") != "" {
 		page, pageErr := strconv.Atoi(c.Query("page", "1"))
 		limit, limitErr := strconv.Atoi(c.Query("limit", "50"))
 		if pageErr != nil || limitErr != nil || page < 1 || page > 1000000 || limit < 1 || limit > 200 {
@@ -56,6 +57,24 @@ func (h *RuleHandler) List(c *fiber.Ctx) error {
 			// An array subplan lets PostgreSQL combine the pattern and exit
 			// indexes with BitmapOr, even for a search that matches no exits.
 			q = q.Where("(pattern ILIKE ? OR exit_id = ANY(ARRAY(?)))", term, exitIDs)
+		}
+		if cursor != "" {
+			if c.Query("page") != "" {return c.Status(400).JSON(fiber.Map{"error":"use cursor or page, not both"})}
+			if cursor != "start" {
+				key,value,found := strings.Cut(cursor,":")
+				priority,pErr := strconv.Atoi(key)
+				id,iErr := strconv.ParseUint(value,10,63)
+				if !found || pErr != nil || iErr != nil || id == 0 {return c.Status(400).JSON(fiber.Map{"error":"invalid cursor"})}
+				q = q.Where("(priority < ? OR (priority = ? AND id > ?))",priority,priority,id)
+			}
+			if err := q.Order("priority DESC, id ASC").Limit(limit+1).Find(&rules).Error; err!=nil{return err}
+			next := ""
+			if len(rules)>limit {
+				rules = rules[:limit]
+				last := rules[limit-1]
+				next = strconv.Itoa(last.Priority)+":"+strconv.FormatUint(uint64(last.ID),10)
+			}
+			return c.JSON(fiber.Map{"rules":rules,"next_cursor":next,"limit":limit})
 		}
 		var total int64
 		if err := q.Model(&models.Rule{}).Count(&total).Error; err != nil {
