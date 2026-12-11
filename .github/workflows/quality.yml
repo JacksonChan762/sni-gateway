@@ -1,0 +1,89 @@
+name: Dependency and database checks
+on:
+  push:
+    branches: ['feature/gateway-console-redesign']
+    paths: ['.github/workflows/quality.yml']
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+      - working-directory: frontend
+        run: |
+          npm audit || true
+          npm pkg set 'dependencies.react-router-dom=^7.18.7' 'devDependencies.vite=^8.0.0' 'devDependencies.@vitejs/plugin-react=^6.0.0'
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          for f in package.json package-lock.json; do
+            gzip -cn "$f" | base64 -w 3000 | sed "s|^|manifest $f |"
+          done
+          npm audit
+          npm ci
+          npm run build
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache-dependency-path: backend/go.sum
+      - working-directory: backend
+        run: |
+          go version
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck -scan=module ./... || true
+          go get github.com/gofiber/fiber/v2@latest github.com/jackc/pgx/v5@latest github.com/valyala/fasthttp@latest golang.org/x/crypto@latest golang.org/x/sys@latest golang.org/x/text@latest github.com/klauspost/compress@latest go.opentelemetry.io/otel/sdk@latest go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp@latest github.com/golang-jwt/jwt/v5@latest
+          go mod tidy
+          for f in go.mod go.sum; do
+            gzip -cn "$f" | base64 -w 3000 | sed "s|^|manifest $f |"
+          done
+          govulncheck -scan=module ./... || true
+          go test ./...
+          govulncheck ./...
+  search:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: gateway_test
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: test
+      PGDATABASE: gateway_test
+    steps:
+      - run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION pg_trgm;
+          CREATE TABLE exits(id bigint PRIMARY KEY, name text);
+          INSERT INTO exits SELECT i, 'vpn-'||i FROM generate_series(1,50) i;
+          CREATE TABLE rules(id bigserial PRIMARY KEY, pattern text, exit_id bigint, priority int, source text);
+          INSERT INTO rules(pattern,exit_id,priority,source)
+            SELECT md5(i::text)||'.example.org', i%50+1, i%20, CASE WHEN i%4=0 THEN 'subscription' ELSE 'manual' END FROM generate_series(1,200000) i;
+          ANALYZE;
+          PREPARE original(text) AS SELECT count(*) FROM rules WHERE source='manual' AND (pattern ILIKE $1 OR exit_id IN (SELECT id FROM exits WHERE name ILIKE $1));
+          PREPARE array_search(text) AS SELECT count(*) FROM rules WHERE source='manual' AND (pattern ILIKE $1 OR exit_id = ANY(ARRAY(SELECT id FROM exits WHERE name ILIKE $1)));
+          EXPLAIN ANALYZE EXECUTE original('%abcde%');
+          CREATE INDEX rules_pattern_trgm ON rules USING gin(pattern gin_trgm_ops);
+          CREATE INDEX rules_exit ON rules(exit_id);
+          ANALYZE rules;
+          EXPLAIN ANALYZE EXECUTE original('%abcde%');
+          EXPLAIN ANALYZE EXECUTE array_search('%abcde%');
+          EXPLAIN ANALYZE EXECUTE array_search('%vpn-12%');
+          SQL
