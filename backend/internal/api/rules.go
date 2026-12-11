@@ -53,7 +53,9 @@ func (h *RuleHandler) List(c *fiber.Ctx) error {
 		if search != "" {
 			term := "%" + escapeLike(search) + "%"
 			exitIDs := db.DB.Model(&models.Exit{}).Select("id").Where("name ILIKE ?", term)
-			q = q.Where("pattern ILIKE ? OR exit_id IN (?)", term, exitIDs)
+			// An array subplan lets PostgreSQL combine the pattern and exit
+			// indexes with BitmapOr, even for a search that matches no exits.
+			q = q.Where("(pattern ILIKE ? OR exit_id = ANY(ARRAY(?)))", term, exitIDs)
 		}
 		var total int64
 		if err := q.Model(&models.Rule{}).Count(&total).Error; err != nil {

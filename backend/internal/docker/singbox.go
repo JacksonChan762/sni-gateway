@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 )
 
 const SingBoxImage = "ghcr.io/sagernet/sing-box:v1.14.1"
@@ -27,10 +27,12 @@ func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config
 	if err := c.RemoveContainer(ctx, containerName, true); err != nil {
 		return err
 	}
-	resp, err := c.cli.ContainerCreate(ctx,
-		&container.Config{Image: SingBoxImage, Cmd: []string{"run", "-c", "/tmp/sing-box.json"}},
-		&container.HostConfig{NetworkMode: container.NetworkMode(mode), RestartPolicy: container.RestartPolicy{Name: "unless-stopped"}},
-		&network.NetworkingConfig{}, nil, containerName)
+	resp, err := c.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{Image: SingBoxImage, Cmd: []string{"run", "-c", "/tmp/sing-box.json"}},
+		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(mode), RestartPolicy: container.RestartPolicy{Name: "unless-stopped"}},
+		NetworkingConfig: &network.NetworkingConfig{},
+		Name:             containerName,
+	})
 	if err != nil {
 		return err
 	}
@@ -45,11 +47,11 @@ func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	if err := c.cli.CopyToContainer(ctx, resp.ID, "/tmp", &archive, types.CopyToContainerOptions{}); err != nil {
+	if _, err := c.cli.CopyToContainer(ctx, resp.ID, client.CopyToContainerOptions{DestinationPath: "/tmp", Content: &archive}); err != nil {
 		_ = c.RemoveContainer(ctx, containerName, true)
 		return fmt.Errorf("install sing-box configuration: %w", err)
 	}
-	if err := c.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+	if _, err := c.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		_ = c.RemoveContainer(ctx, containerName, true)
 		return err
 	}

@@ -4,20 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/netip"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
-	"github.com/docker/go-units"
+	"github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
+	"github.com/moby/moby/api/pkg/stdcopy"
 )
 
 const VPNNetwork = "vpn-net"
@@ -27,25 +24,21 @@ type Client struct {
 }
 
 func (c *Client) ensureImage(ctx context.Context, imageRef string) error {
-	if _, _, err := c.cli.ImageInspectWithRaw(ctx, imageRef); err == nil {
+	if _, err := c.cli.ImageInspect(ctx, imageRef); err == nil {
 		return nil
 	}
 
-	rc, err := c.cli.ImagePull(ctx, imageRef, types.ImagePullOptions{})
+	rc, err := c.cli.ImagePull(ctx, imageRef, client.ImagePullOptions{})
 	if err != nil {
 		return err
 	}
 	defer rc.Close()
 
-	_, err = io.Copy(io.Discard, rc)
-	return err
+	return rc.Wait(ctx)
 }
 
 func NewClient(socketPath string) (*Client, error) {
-	cli, err := client.NewClientWithOpts(
-		client.WithHost("unix://"+socketPath),
-		client.WithAPIVersionNegotiation(),
-	)
+	cli, err := client.New(client.WithHost("unix://" + socketPath))
 	if err != nil {
 		return nil, err
 	}
@@ -101,21 +94,20 @@ func (c *Client) CreateGluetunContainer(ctx context.Context, cfg GluetunConfig) 
 		endpoints.EndpointsConfig = map[string]*network.EndpointSettings{VPNNetwork: {Aliases: []string{"singbox-" + cfg.Name}}}
 		host.Mounts = []mount.Mount{{Type: mount.TypeVolume, Source: "sni-gateway-gluetun-" + cfg.Name, Target: "/gluetun"}}
 	}
-	resp, err := c.cli.ContainerCreate(ctx,
-		&container.Config{
+	resp, err := c.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{
 			Image: imageRef,
 			Env:   env,
 		},
-		host,
-		endpoints,
-		nil,
-		containerName,
-	)
+		HostConfig:       host,
+		NetworkingConfig: endpoints,
+		Name:             containerName,
+	})
 	if err != nil {
 		return fmt.Errorf("create gluetun container: %w", err)
 	}
 
-	if err := c.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+	if _, err := c.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		return err
 	}
 
@@ -286,8 +278,8 @@ func (c *Client) CreateRelayContainer(ctx context.Context, cfg RelayConfig) erro
 		// that reads the TLS ClientHello SNI and connects to SNI_HOST:443 via VPN.
 		// No host-port publishing needed - nginx (gateway) reaches it via vpn-net.
 		// Build the image with: docker build -t sni-gateway-relay:latest ./relay
-		resp, err := c.cli.ContainerCreate(ctx,
-			&container.Config{
+		resp, err := c.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+			Config: &container.Config{
 				Image: imageRef,
 				Env: []string{
 					"RELAY_PORT=" + port,
@@ -298,19 +290,18 @@ func (c *Client) CreateRelayContainer(ctx context.Context, cfg RelayConfig) erro
 					"SNI_RELAY_PROFILE=" + relayProfile,
 				},
 			},
-			&container.HostConfig{
+			HostConfig: &container.HostConfig{
 				NetworkMode:   container.NetworkMode("container:" + gluetunName),
 				RestartPolicy: container.RestartPolicy{Name: "unless-stopped"},
 				Resources: container.Resources{
-					Ulimits: []*units.Ulimit{
+					Ulimits: []*container.Ulimit{
 						{Name: "nofile", Soft: 65535, Hard: 65535},
 					},
 				},
 			},
-			&network.NetworkingConfig{},
-			nil,
-			containerName,
-		)
+			NetworkingConfig: &network.NetworkingConfig{},
+			Name:             containerName,
+		})
 		if err != nil {
 			wrappedErr := fmt.Errorf("create relay container: %w", err)
 			if !isContainerNamespaceRestartingError(wrappedErr) || time.Now().After(deadline) {
@@ -319,7 +310,7 @@ func (c *Client) CreateRelayContainer(ctx context.Context, cfg RelayConfig) erro
 			continue
 		}
 
-		if err := c.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+		if _, err := c.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 			_ = c.RemoveContainer(ctx, containerName, true)
 			wrappedErr := fmt.Errorf("start relay container: %w", err)
 			if !isContainerNamespaceRestartingError(wrappedErr) || time.Now().After(deadline) {
@@ -333,13 +324,14 @@ func (c *Client) CreateRelayContainer(ctx context.Context, cfg RelayConfig) erro
 }
 
 func (c *Client) StartContainer(ctx context.Context, name string) error {
-	return c.cli.ContainerStart(ctx, name, container.StartOptions{})
+	_, err := c.cli.ContainerStart(ctx, name, client.ContainerStartOptions{})
+	return err
 }
 
 func (c *Client) StopContainer(ctx context.Context, name string) error {
 	timeout := 30
-	if err := c.cli.ContainerStop(ctx, name, container.StopOptions{Timeout: &timeout}); err != nil {
-		if client.IsErrNotFound(err) {
+	if _, err := c.cli.ContainerStop(ctx, name, client.ContainerStopOptions{Timeout: &timeout}); err != nil {
+		if errdefs.IsNotFound(err) {
 			return nil
 		}
 		return err
@@ -349,12 +341,13 @@ func (c *Client) StopContainer(ctx context.Context, name string) error {
 
 func (c *Client) RestartContainer(ctx context.Context, name string) error {
 	timeout := 30
-	return c.cli.ContainerRestart(ctx, name, container.StopOptions{Timeout: &timeout})
+	_, err := c.cli.ContainerRestart(ctx, name, client.ContainerRestartOptions{Timeout: &timeout})
+	return err
 }
 
 func (c *Client) RemoveContainer(ctx context.Context, name string, force bool) error {
-	if err := c.cli.ContainerRemove(ctx, name, container.RemoveOptions{Force: force}); err != nil {
-		if client.IsErrNotFound(err) {
+	if _, err := c.cli.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: force}); err != nil {
+		if errdefs.IsNotFound(err) {
 			return nil
 		}
 		return err
@@ -363,14 +356,17 @@ func (c *Client) RemoveContainer(ctx context.Context, name string, force bool) e
 }
 
 func (c *Client) GetContainerStatus(ctx context.Context, name string) (string, error) {
-	info, err := c.cli.ContainerInspect(ctx, name)
+	info, err := c.cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if errdefs.IsNotFound(err) {
 			return "not_found", nil
 		}
 		return "", err
 	}
-	return info.State.Status, nil
+	if info.Container.State == nil {
+		return "", fmt.Errorf("container %s returned no state", name)
+	}
+	return string(info.Container.State.Status), nil
 }
 
 func (c *Client) WaitForContainerRunning(ctx context.Context, name string) error {
@@ -386,17 +382,17 @@ func (c *Client) waitForContainerRunning(ctx context.Context, name string, timeo
 	lastStatus := "unknown"
 	runningSince := time.Time{}
 	for {
-		info, err := c.cli.ContainerInspect(ctx, name)
+		info, err := c.cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 		if err != nil {
-			if client.IsErrNotFound(err) {
+			if errdefs.IsNotFound(err) {
 				return fmt.Errorf("%s container not found", name)
 			}
 			return fmt.Errorf("inspect %s: %w", name, err)
 		}
 
-		if info.State != nil {
-			lastStatus = info.State.Status
-			if info.State.Running && !info.State.Restarting {
+		if info.Container.State != nil {
+			lastStatus = string(info.Container.State.Status)
+			if info.Container.State.Running && !info.Container.State.Restarting {
 				if runningSince.IsZero() {
 					runningSince = time.Now()
 				}
@@ -406,8 +402,8 @@ func (c *Client) waitForContainerRunning(ctx context.Context, name string, timeo
 			} else {
 				runningSince = time.Time{}
 			}
-			if info.State.Status == "dead" || info.State.Status == "exited" {
-				return fmt.Errorf("%s container is %s%s", name, info.State.Status, containerStateDetail(info.State.ExitCode, info.State.Error))
+			if info.Container.State.Status == "dead" || info.Container.State.Status == "exited" {
+				return fmt.Errorf("%s container is %s%s", name, info.Container.State.Status, containerStateDetail(info.Container.State.ExitCode, info.Container.State.Error))
 			}
 		}
 
@@ -446,7 +442,7 @@ func (c *Client) errorWithContainerLogs(ctx context.Context, name string, err er
 }
 
 func (c *Client) containerLogsTail(ctx context.Context, name string, tail int) (string, error) {
-	opts := container.LogsOptions{
+	opts := client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Tail:       fmt.Sprintf("%d", tail),
@@ -482,24 +478,27 @@ func isContainerNamespaceRestartingError(err error) bool {
 }
 
 func (c *Client) GluetunNeedsUpgrade(ctx context.Context, name string, relayPort int) (bool, error) {
-	info, err := c.cli.ContainerInspect(ctx, "gluetun-"+name)
+	info, err := c.cli.ContainerInspect(ctx, "gluetun-"+name, client.ContainerInspectOptions{})
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if errdefs.IsNotFound(err) {
 			return false, nil
 		}
 		return false, err
 	}
 
-	if string(info.HostConfig.NetworkMode) != VPNNetwork {
+	if info.Container.HostConfig == nil || info.Container.Config == nil || info.Container.NetworkSettings == nil {
+		return true, nil
+	}
+	if string(info.Container.HostConfig.NetworkMode) != VPNNetwork {
 		return true, nil
 	}
 
-	if _, ok := info.NetworkSettings.Networks[VPNNetwork]; !ok {
+	if _, ok := info.Container.NetworkSettings.Networks[VPNNetwork]; !ok {
 		return true, nil
 	}
 
 	expected := "FIREWALL_INPUT_PORTS=" + fmt.Sprintf("%d", relayPort)
-	for _, env := range info.Config.Env {
+	for _, env := range info.Container.Config.Env {
 		if env == expected {
 			return c.relayNeedsUpgrade(ctx, name)
 		}
@@ -509,16 +508,19 @@ func (c *Client) GluetunNeedsUpgrade(ctx context.Context, name string, relayPort
 }
 
 func (c *Client) relayNeedsUpgrade(ctx context.Context, name string) (bool, error) {
-	info, err := c.cli.ContainerInspect(ctx, "relay-"+name)
+	info, err := c.cli.ContainerInspect(ctx, "relay-"+name, client.ContainerInspectOptions{})
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if errdefs.IsNotFound(err) {
 			return false, nil
 		}
 		return false, err
 	}
 
+	if info.Container.Config == nil {
+		return true, nil
+	}
 	expected := "SNI_RELAY_PROFILE=" + relayProfile
-	for _, env := range info.Config.Env {
+	for _, env := range info.Container.Config.Env {
 		if env == expected {
 			return false, nil
 		}
@@ -538,10 +540,10 @@ type ContainerInfo struct {
 }
 
 func (c *Client) ListContainersByPrefix(ctx context.Context, prefix string) ([]ContainerInfo, error) {
-	f := filters.NewArgs()
+	f := client.Filters{}
 	f.Add("name", prefix)
 
-	containers, err := c.cli.ContainerList(ctx, container.ListOptions{
+	containers, err := c.cli.ContainerList(ctx, client.ContainerListOptions{
 		All:     true,
 		Filters: f,
 	})
@@ -550,14 +552,14 @@ func (c *Client) ListContainersByPrefix(ctx context.Context, prefix string) ([]C
 	}
 
 	var result []ContainerInfo
-	for _, ct := range containers {
+	for _, ct := range containers.Items {
 		name := ct.ID
 		if len(ct.Names) > 0 {
 			name = strings.TrimPrefix(ct.Names[0], "/")
 		}
 		result = append(result, ContainerInfo{
 			Name:   name,
-			Status: ct.State,
+			Status: string(ct.State),
 			Image:  ct.Image,
 		})
 	}
@@ -571,22 +573,23 @@ func (c *Client) KillContainerByComposeService(ctx context.Context, project, ser
 	if err != nil {
 		return err
 	}
-	return c.cli.ContainerKill(ctx, id, signal)
+	_, err = c.cli.ContainerKill(ctx, id, client.ContainerKillOptions{Signal: signal})
+	return err
 }
 
 func (c *Client) composeServiceContainerID(ctx context.Context, project, service string) (string, error) {
-	f := filters.NewArgs()
+	f := client.Filters{}
 	f.Add("label", "com.docker.compose.project="+project)
 	f.Add("label", "com.docker.compose.service="+service)
 
-	containers, err := c.cli.ContainerList(ctx, container.ListOptions{Filters: f})
+	containers, err := c.cli.ContainerList(ctx, client.ContainerListOptions{Filters: f})
 	if err != nil {
 		return "", fmt.Errorf("list containers: %w", err)
 	}
-	if len(containers) == 0 {
+	if len(containers.Items) == 0 {
 		return "", fmt.Errorf("no running container found for service %s/%s", project, service)
 	}
-	return containers[0].ID, nil
+	return containers.Items[0].ID, nil
 }
 
 // TestNginxConfig checks the files mounted in the running nginx container.
@@ -595,13 +598,13 @@ func (c *Client) TestNginxConfig(ctx context.Context, project, service string) e
 	if err != nil {
 		return err
 	}
-	exec, err := c.cli.ContainerExecCreate(ctx, id, types.ExecConfig{
+	exec, err := c.cli.ExecCreate(ctx, id, client.ExecCreateOptions{
 		Cmd: []string{"nginx", "-t"}, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
 		return err
 	}
-	attach, err := c.cli.ContainerExecAttach(ctx, exec.ID, types.ExecStartCheck{})
+	attach, err := c.cli.ExecAttach(ctx, exec.ID, client.ExecAttachOptions{})
 	if err != nil {
 		return err
 	}
@@ -611,7 +614,7 @@ func (c *Client) TestNginxConfig(ctx context.Context, project, service string) e
 	if copyErr != nil {
 		return copyErr
 	}
-	result, err := c.cli.ContainerExecInspect(ctx, exec.ID)
+	result, err := c.cli.ExecInspect(ctx, exec.ID, client.ExecInspectOptions{})
 	if err != nil {
 		return err
 	}
@@ -623,7 +626,7 @@ func (c *Client) TestNginxConfig(ctx context.Context, project, service string) e
 
 // GetPublicIP fetches the public IP from gluetun's control server inside the container
 func (c *Client) GetPublicIP(ctx context.Context, exitName string) (string, error) {
-	execResp, err := c.cli.ContainerExecCreate(ctx, "gluetun-"+exitName, types.ExecConfig{
+	execResp, err := c.cli.ExecCreate(ctx, "gluetun-"+exitName, client.ExecCreateOptions{
 		Cmd:          []string{"wget", "-qO-", "http://localhost:8000/v1/publicip/ip"},
 		AttachStdout: true,
 		AttachStderr: true,
@@ -632,7 +635,7 @@ func (c *Client) GetPublicIP(ctx context.Context, exitName string) (string, erro
 		return "", err
 	}
 
-	attachResp, err := c.cli.ContainerExecAttach(ctx, execResp.ID, types.ExecStartCheck{})
+	attachResp, err := c.cli.ExecAttach(ctx, execResp.ID, client.ExecAttachOptions{})
 	if err != nil {
 		return "", err
 	}
@@ -643,7 +646,7 @@ func (c *Client) GetPublicIP(ctx context.Context, exitName string) (string, erro
 	if _, err := stdcopy.StdCopy(buf, errBuf, attachResp.Reader); err != nil {
 		return "", err
 	}
-	execResult, err := c.cli.ContainerExecInspect(ctx, execResp.ID)
+	execResult, err := c.cli.ExecInspect(ctx, execResp.ID, client.ExecInspectOptions{})
 	if err != nil {
 		return "", err
 	}
