@@ -302,6 +302,11 @@ func (p *RoutePublisher) ExitName(host string) string {
 	return p.active.Load().ExitName(host)
 }
 
+func (p *RoutePublisher) PublishedExit(name string) bool {
+	for _,exit:=range p.active.Load().exits {if exit.Name==name{return true}}
+	return false
+}
+
 func (p *RoutePublisher) HasPublishedRoutes() bool {
 	table := p.active.Load()
 	return len(table.exact) > 0 || len(table.suffix) > 0

@@ -30,7 +30,7 @@ func (em *ExitManager) createAndStartSingBox(exit *models.Exit) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 2*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "start", "started", "starting sing-box")
 	if err := em.docker.CreateSingBoxContainer(ctx, exit.Name, config); err != nil {
@@ -42,7 +42,7 @@ func (em *ExitManager) createAndStartSingBox(exit *models.Exit) error {
 	if exit.Provider != "custom" {
 		ip, err = probeProviderPublicIP(ctx, exit.Name)
 	} else {
-		ip, err = probeSingBoxPublicIP(exit.Name)
+		ip, err = probeSingBoxPublicIPContext(ctx,exit.Name)
 	}
 	if err != nil {
 		exit.Status, exit.PublicIP = "unhealthy", ""
@@ -112,7 +112,7 @@ func (em *ExitManager) createAndStartAutoSingBox(exit *models.Exit) error {
 		return err
 	}
 	trials := endpointTrials(candidates, exit.EndpointIP)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 5*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "start", "started", "testing VPN endpoints")
 
@@ -196,7 +196,7 @@ func (em *ExitManager) reconcileSingBox(before, after *models.Exit) error {
 	if err := em.ensureDockerAvailable(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 2*time.Minute)
 	defer cancel()
 	if before.Runtime == "gluetun" {
 		if err := em.removeProviderContainers(ctx, before.Name); err != nil {
@@ -239,7 +239,7 @@ func (em *ExitManager) deleteSingBox(exit *models.Exit) error {
 	if err := em.ensureDockerAvailable(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 45*time.Second)
 	defer cancel()
 	return em.docker.RemoveContainer(ctx, "singbox-"+exit.Name, true)
 }
@@ -248,7 +248,7 @@ func (em *ExitManager) getSingBoxLogs(exit *models.Exit, tail int) (string, erro
 	if err := em.ensureDockerAvailable(); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 15*time.Second)
 	defer cancel()
 	return em.docker.GetContainerLogs(ctx, "singbox-"+exit.Name, tail)
 }
@@ -257,7 +257,7 @@ func (em *ExitManager) getSingBoxStatus(exit *models.Exit) (string, string, erro
 	if err := em.ensureDockerAvailable(); err != nil {
 		return "unavailable", "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 15*time.Second)
 	defer cancel()
 	status, err := em.docker.GetContainerStatus(ctx, "singbox-"+exit.Name)
 	if err != nil {
@@ -266,7 +266,7 @@ func (em *ExitManager) getSingBoxStatus(exit *models.Exit) (string, string, erro
 	ip := ""
 	switch status {
 	case "running":
-		ip, err = probeSingBoxPublicIP(exit.Name)
+		ip, err = probeSingBoxPublicIPContext(ctx,exit.Name)
 		if err != nil {
 			status = "unhealthy"
 		}
@@ -284,12 +284,16 @@ func probeSingBoxPublicIP(name string) (string, error) {
 }
 
 func probeSingBoxPublicIPContext(ctx context.Context, name string) (string, error) {
+	return probeViaExit(ctx,name,"api.ipify.org")
+}
+
+func probeViaExit(ctx context.Context,name,host string) (string,error){
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return gateway.DialSOCKSContext(ctx, "singbox-"+name+":1080", "api.ipify.org", 443)
+		return gateway.DialSOCKSContext(ctx, "singbox-"+name+":1080", host, 443)
 	}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.ipify.org", nil)
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/", nil)
 	if err != nil {
 		return "", err
 	}

@@ -14,6 +14,7 @@ import (
 )
 
 type Server struct {
+	monitor *services.ExitMonitor
 	app     *fiber.App
 	exits   *ExitHandler
 	rules   *RuleHandler
@@ -79,6 +80,7 @@ func (s *Server) registerRoutes() {
 
 	// Stats
 	api.Get("/stats", s.dashboardStats)
+	api.Get("/metrics",s.metrics)
 	if s.access != nil {
 		s.access.register(api)
 	}

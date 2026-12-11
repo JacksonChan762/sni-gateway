@@ -41,6 +41,9 @@ type TLSStats struct {
 // Server accepts clear HTTP redirects and TLS passthrough on separate ports.
 type Server struct {
 	Router         Router
+	// Backup is optional. It must return only a verified, published exit.
+	Backup func(string) string
+	upBytes,downBytes,failovers atomic.Uint64
 	Access         SourceAccess
 	HTTPAddr       string
 	TLSAddr        string
@@ -63,6 +66,10 @@ type Server struct {
 	httpReady    atomic.Bool
 	tlsReady     atomic.Bool
 	dialExit     func(context.Context, string, string, uint16) (net.Conn, error)
+}
+
+func (s *Server) Traffic() (up,down,failovers uint64) {
+	return s.upBytes.Load(),s.downBytes.Load(),s.failovers.Load()
 }
 
 func (s *Server) AccessStats() AccessStats {
@@ -295,13 +302,8 @@ func (s *Server) handleTLS(ctx context.Context, in net.Conn) {
 	if dial == nil {
 		dial = DialSOCKSContext
 	}
-	out, err := dial(ctx, "singbox-"+exit+":1080", host, 443)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.dialFailures.Add(1)
-		}
-		return
-	}
+	out, err := s.connect(ctx,dial,exit,host)
+	if err!=nil{return}
 	defer out.Close()
 	s.mu.Lock()
 	if s.closed {
@@ -315,6 +317,8 @@ func (s *Server) handleTLS(ctx context.Context, in net.Conn) {
 		timeout = 5 * time.Minute
 	}
 	in, out, stopIdle := watchIdle(in, out, timeout)
+	client:=in.(*activityConn)
+	client.readBytes,client.writtenBytes=&s.upBytes,&s.downBytes
 	defer stopIdle()
 	if _, err := io.Copy(out, bytes.NewReader(preface)); err != nil {
 		return
@@ -333,6 +337,19 @@ func (s *Server) handleTLS(ctx context.Context, in net.Conn) {
 	}
 	in.Close()
 	<-done
+}
+
+func (s *Server) connect(ctx context.Context,dial func(context.Context,string,string,uint16)(net.Conn,error),exit,host string) (net.Conn,error) {
+	out,err:=dial(ctx,"singbox-"+exit+":1080",host,443)
+	if err==nil || ctx.Err()!=nil{return out,err}
+	s.dialFailures.Add(1)
+	if s.Backup==nil{return nil,err}
+	backup:=s.Backup(exit)
+	if backup=="" || backup==exit || ctx.Err()!=nil{return nil,err}
+	// Retry once and only before any application bytes have been sent.
+	out,err=dial(ctx,"singbox-"+backup+":1080",host,443)
+	if err==nil{s.failovers.Add(1)}else if ctx.Err()==nil{s.dialFailures.Add(1)}
+	return out,err
 }
 
 const trafficBufferSize = 32 * 1024
@@ -358,35 +375,35 @@ func watchIdle(in, out net.Conn, timeout time.Duration) (net.Conn, net.Conn, fun
 			}
 		}
 	}
-	done := make(chan struct{})
-	go func() {
-		timer := time.NewTimer(timeout)
-		defer timer.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-timer.C:
-				remaining := timeout - (time.Since(started) - time.Duration(last.Load()))
-				if remaining <= 0 {
-					in.Close()
-					out.Close()
-					return
-				}
-				timer.Reset(remaining)
-			}
-		}
-	}()
-	return &activityConn{Conn: in, touch: touch}, &activityConn{Conn: out, touch: touch}, func() { close(done) }
+	// Share the runtime timer queue. No goroutine sits waiting per stream.
+	// Touch remains lock-free and rescheduling happens only at expiry.
+	var mu sync.Mutex
+	var timer *time.Timer
+	stopped:=false
+	mu.Lock()
+	timer=time.AfterFunc(timeout,func(){
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped{return}
+		remaining:=timeout-(time.Since(started)-time.Duration(last.Load()))
+		if remaining>0 {timer.Reset(remaining);return}
+		in.Close()
+		out.Close()
+	})
+	mu.Unlock()
+	stop:=func(){mu.Lock();stopped=true;timer.Stop();mu.Unlock()}
+	return &activityConn{Conn: in, touch: touch}, &activityConn{Conn: out, touch: touch}, stop
 }
 
 type activityConn struct {
 	net.Conn
 	touch func()
+	readBytes,writtenBytes *atomic.Uint64
 }
 
 func (c *activityConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
+	if n>0 && c.readBytes!=nil{c.readBytes.Add(uint64(n))}
 	if n > 0 {
 		c.touch()
 	}
@@ -395,6 +412,7 @@ func (c *activityConn) Read(p []byte) (int, error) {
 
 func (c *activityConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
+	if n>0 && c.writtenBytes!=nil{c.writtenBytes.Add(uint64(n))}
 	if n > 0 {
 		c.touch()
 	}

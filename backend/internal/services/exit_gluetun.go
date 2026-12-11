@@ -24,7 +24,7 @@ func (em *ExitManager) createAndStartProvider(exit *models.Exit) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 3*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "start", "started", "starting Gluetun provider and sing-box proxy")
 	cfg := docker.GluetunConfig{Name: exit.Name, Protocol: exit.Protocol, Provider: exit.Provider, Country: exit.Country, City: exit.City, ExtraEnv: env, ProxyAlias: true}
@@ -98,7 +98,7 @@ func (em *ExitManager) reconcileProvider(before, after *models.Exit) error {
 	if err := em.ensureDockerAvailable(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 3*time.Minute)
 	defer cancel()
 	if before.Runtime == "gluetun" {
 		if err := em.removeProviderContainers(ctx, before.Name); err != nil {
@@ -140,7 +140,7 @@ func (em *ExitManager) getProviderStatus(exit *models.Exit) (string, string, err
 	if err := em.ensureDockerAvailable(); err != nil {
 		return "unavailable", "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 15*time.Second)
 	defer cancel()
 	vpnStatus, err := em.docker.GetContainerStatus(ctx, "gluetun-"+exit.Name)
 	if err != nil {
@@ -174,7 +174,7 @@ func (em *ExitManager) restartProvider(exit *models.Exit) error {
 	if err := em.ensureDockerAvailable(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 3*time.Minute)
 	defer cancel()
 	if err := em.removeProviderContainers(ctx, exit.Name); err != nil {
 		return fmt.Errorf("remove old provider containers: %w", err)

@@ -51,6 +51,23 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           (cd cmd/server && govulncheck -scan=module)
           govulncheck ./...
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: stable
+          cache-dependency-path: backend/go.sum
+      - name: Exercise local relay and routing scale
+        working-directory: backend
+        run: |
+          ulimit -n 65536
+          SNI_LOAD_TEST=1 go test -count=1 -v -timeout=5m -run '^TestLoopbackRelayLoad$' ./internal/gateway
+          go test -run '^$' -bench '^BenchmarkPublishedLookup$' -benchmem -benchtime=500ms ./internal/services
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -15,7 +15,7 @@ type ExitRestartScheduler struct {
 
 func NewExitRestartScheduler(manager *ExitManager, spec string) *ExitRestartScheduler {
 	return &ExitRestartScheduler{
-		cron:    cron.New(),
+		cron:    cron.New(cron.WithChain(cron.SkipIfStillRunning(cron.DefaultLogger))),
 		manager: manager,
 		spec:    strings.TrimSpace(spec),
 	}
@@ -50,5 +50,5 @@ func (s *ExitRestartScheduler) Stop() {
 	if s == nil || s.cron == nil {
 		return
 	}
-	s.cron.Stop()
+	<-s.cron.Stop().Done()
 }
