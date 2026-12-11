@@ -2,9 +2,9 @@ name: Backend checks
 on:
   push:
     branches: [main]
-    paths: ['scripts/**', 'install.sh', 'update.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
+    paths: ['scripts/**', 'sni-gateway.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
   pull_request:
-    paths: ['scripts/**', 'install.sh', 'update.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
+    paths: ['scripts/**', 'sni-gateway.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
 permissions:
   contents: read
 jobs:
@@ -36,6 +36,7 @@ jobs:
           go mod tidy -diff
           go test -count=1 -v ./...
           go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/gateway-arm64" ./cmd/server
           go test -race -count=1 ./...
       - name: Check Go formatting
         if: always()
@@ -82,7 +83,15 @@ jobs:
           EXIT_HEALTH_INTERVAL=60s EXIT_FAILOVER=west=east docker compose config --quiet
       - name: Build the local gateway image
         run: docker build --pull -f backend/Dockerfile -t sni-gateway:check .
-      - name: Test migration, retained data and graceful shutdown twice
+      - name: Check out the pre-v2 migration fixture
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 5f533b2665479494fa0eb1bb7997c00bf72b1b00
+          path: baseline
+      - name: Build the pinned pre-v2 image for the isolated migration test
+        run: docker build -f baseline/backend/Dockerfile -t sni-gateway:baseline baseline
+      - name: Test clean install, upgrade, database and route restore, and graceful shutdown
         run: bash scripts/test-backend-image.sh
       - name: Scan runtime dependencies
         if: always()
