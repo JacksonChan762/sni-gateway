@@ -26,6 +26,7 @@ const fixtures = {
     settings: { enabled: true, manual_ip_allowlist: [{ network: '192.0.2.0/24', description: 'Example' }],
       country_filter: { enabled: false }, allowed_countries: [] },
   },
+  '/publish/revisions': [{ id: '1234567890123456789-abcd1234', created_at: last.created_at }],
   '/publish/history': [last],
   '/subscriptions': [{ id: 1, name: 'Media routes', url: 'https://example.org/domains/test.list',
     enabled: true, rule_count: 83, interval_minutes: 360, last_sync_status: 'success',
@@ -47,6 +48,8 @@ async function check() {
     const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce' })
     page.setDefaultTimeout(6000)
     const errors = []
+    const approvals = []
+    const digest = 'a'.repeat(64)
     page.on('pageerror', error => errors.push(error.message))
     await page.route('**/*', async route => {
       const request = route.request()
@@ -55,6 +58,12 @@ async function check() {
       const path = url.pathname
       if (path.startsWith('/api/')) {
         const key = path.slice(4)
+        if (key === '/subscriptions/1/sync' && request.method() === 'POST') {
+          const header = request.headers()['x-confirm-subscription-sha256']
+          approvals.push(header)
+          if (!header) return route.fulfill({ status: 409, json: { sha256: digest, before: 100, after: 3 } })
+          return route.fulfill({ json: { message: 'sync completed' } })
+        }
         if (!Object.hasOwn(fixtures, key) || (request.method() !== 'GET' && key !== '/rules/test')) {
           errors.push(request.method() + ' ' + key)
           return route.abort()
@@ -102,7 +111,21 @@ async function check() {
           await page.locator('.sub-filters select').selectOption('failed')
           await page.getByText('Clear filters').click()
           await page.locator('.source-row').waitFor()
+          const sync = page.getByRole('button', { name: 'Sync Media routes' })
+          approvals.length = 0
+          await sync.click()
+          const dialog = page.getByRole('dialog')
+          await dialog.getByText(/100 rules with 3/).waitFor()
+          await dialog.getByText('Cancel').click()
+          await sync.click()
+          await dialog.getByText('Replace and publish').click()
+          await page.getByText(/synced successfully/).waitFor()
+          assert.deepEqual(approvals, [undefined, undefined, digest])
         } else if (name === 'publish') {
+          await page.getByLabel('Restore published routes').selectOption({ index: 1 })
+          await page.getByText('Restore selected revision').click()
+          await page.getByRole('dialog').getByText(/abcd1234/).waitFor()
+          await page.getByRole('dialog').getByText('Cancel').click()
           await page.getByText('3. Publish routes').click()
           await page.getByRole('dialog').getByText('Cancel').click()
         } else if (name === 'access') {

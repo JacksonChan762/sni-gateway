@@ -58,7 +58,7 @@ function ConfirmModal({
           </button>
         </div>
         <div className="px-5 py-4">
-          <p id={messageId} className="text-gray-300 text-sm leading-relaxed">{message}</p>
+          <p id={messageId} className="break-words text-gray-300 text-sm leading-relaxed">{message}</p>
         </div>
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-800">
           <button autoFocus className="btn-secondary" onClick={onCancel}>

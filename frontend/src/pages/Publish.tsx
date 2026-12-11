@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   previewConfig, validateConfig, applyConfig, rollbackConfig,
-  getPublishHistory, getPublishStatus, getApiError,
+  getPublishHistory, getRevisions, getPublishStatus, getApiError,
 } from '../api/client'
 import { type PublishHistory } from '../api/client'
 import {
@@ -31,10 +31,15 @@ export default function Publish() {
   const [previewLoading, setPreviewLoading] = useState(false)
   const [validateLoading, setValidateLoading] = useState(false)
   const [applyLoading, setApplyLoading] = useState(false)
+  const { data: revisions = [], error: archiveError } = useQuery({
+    queryKey: ['revisions'], queryFn: getRevisions, refetchInterval: 30_000,
+  })
+  const [revision, setRevision] = useState('')
   const [rollbackLoading, setRollbackLoading] = useState(false)
   const actionBusy = previewLoading || validateLoading || applyLoading || rollbackLoading
 
   const refreshPublication = () => {
+    void qc.invalidateQueries({ queryKey: ['revisions'] })
     void qc.invalidateQueries({ queryKey: ['publish-history'] })
     void qc.invalidateQueries({ queryKey: ['publish-status'] })
     void qc.invalidateQueries({ queryKey: ['stats'] })
@@ -92,18 +97,20 @@ export default function Publish() {
     }
   }
 
+  const missingRevision = revision && !revisions.some(r => r.id === revision)
   const handleRollback = async () => {
     const ok = await confirm({
       title: 'Rollback Configuration',
-      message: 'Restore the previous published routes? New connections will use that version immediately.',
+      message: `Restore ${revision || 'the previous published routes'}? New connections will use that version immediately. Saved edits will stay unchanged.`,
       confirmText: 'Rollback',
       dangerous: true,
     })
     if (!ok) return
     setRollbackLoading(true)
     try {
-      await rollbackConfig()
-      toast.success('Rolled back to previous configuration')
+      await rollbackConfig(revision || undefined)
+      setRevision('')
+      toast.success('Published routes restored')
       setPreview(null)
       setValidationResult(null)
       refreshPublication()
@@ -251,8 +258,22 @@ export default function Publish() {
           {history.length > 0 && (
             <span className="badge-gray">{history.length}</span>
           )}
-          <button className="btn-secondary text-xs ml-auto" disabled={actionBusy} onClick={handleRollback}>
-            <RotateCcw size={13} /> {rollbackLoading ? 'Restoring…' : 'Restore previous configuration'}
+        </div>
+        <div className="flex flex-wrap gap-3 px-5 py-3 items-center">
+          {archiveError && <span role="alert">Could not load saved revisions.</span>}
+          {(revisions.length > 0 || missingRevision) && <label className="min-w-0">
+            <span className="label">Restore published routes</span>
+            <select className="select" value={revision} disabled={actionBusy}
+              onChange={e => setRevision(e.target.value)}>
+              <option value="">Previous configuration</option>
+              {missingRevision && <option disabled value={revision}>Revision expired</option>}
+              {revisions.map(r => <option key={r.id} value={r.id}>
+                {new Date(r.created_at).toLocaleString()} · {r.id.slice(-8)}
+              </option>)}
+            </select>
+          </label>}
+          <button className="btn-secondary text-xs ml-auto" disabled={actionBusy || !!missingRevision} onClick={handleRollback}>
+            <RotateCcw size={13} /> {rollbackLoading ? 'Restoring…' : revision ? 'Restore selected revision' : 'Restore previous configuration'}
           </button>
         </div>
         {historyError && <div role="alert" className="px-5 py-3 border-b border-red-800 text-sm text-red-300">

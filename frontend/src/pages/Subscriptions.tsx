@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   getSubscriptions, createSubscription, updateSubscription,
-  deleteSubscription, syncSubscription, getExits, getApiError,
+  deleteSubscription, syncSubscription, syncReview, getExits, getApiError,
 } from '../api/client'
 import { type Subscription } from '../api/client'
 import {
@@ -34,29 +34,55 @@ export default function Subscriptions() {
     void qc.invalidateQueries({ queryKey: ['subscriptions'] })
     void qc.invalidateQueries({ queryKey: ['publish-status'] })
     void qc.invalidateQueries({ queryKey: ['publish-history'] })
+    void qc.invalidateQueries({ queryKey: ['revisions'] })
+    void qc.invalidateQueries({ queryKey: ['rules'] })
     void qc.invalidateQueries({ queryKey: ['stats'] })
+  }
+
+  const saved = (sub: Subscription) => {
+    invalidate()
+    setShowForm(false)
+    setEditSub(null)
+    if (sub.enabled && sub.last_sync_status === 'failed') {
+      toast.error('Subscription saved. Sync failed. Review the error and use Sync to retry.')
+    } else {
+      toast.success('Subscription saved')
+    }
   }
 
   const createMut = useMutation({
     mutationFn: createSubscription,
-    onSuccess: () => { invalidate(); setShowForm(false); toast.success('Subscription created') },
-    onError: err => toast.error(getApiError(err)),
+    onSuccess: saved,
+    onError: err => { invalidate(); toast.error(getApiError(err)) },
   })
   const updateMut = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) => updateSubscription(id, data),
-    onSuccess: () => { invalidate(); setEditSub(null); toast.success('Subscription updated') },
-    onError: err => toast.error(getApiError(err)),
+    onSuccess: saved,
+    onError: err => { invalidate(); toast.error(getApiError(err)) },
   })
   const deleteMut = useMutation({
     mutationFn: deleteSubscription,
     onSuccess: () => { invalidate(); toast.success('Subscription deleted') },
-    onError: err => toast.error(getApiError(err)),
+    onError: err => { invalidate(); toast.error(getApiError(err)) },
   })
 
   const handleSync = async (sub: Subscription) => {
     setSyncing(ids => [...ids, sub.id])
     try {
-      await syncSubscription(sub.id)
+      try {
+        await syncSubscription(sub.id)
+      } catch (err) {
+        const review = syncReview(err)
+        if (!review) throw err
+        const ok = await confirm({
+          title: 'Review subscription change',
+          message: `Replace ${review.before} rules with ${review.after} for "${sub.name}" and publish immediately? Only this exact list will be accepted. SHA-256 ${review.digest}`,
+          confirmText: 'Replace and publish',
+          dangerous: true,
+        })
+        if (!ok) return
+        await syncSubscription(sub.id, review.digest)
+      }
       toast.success(`"${sub.name}" synced successfully`)
     } catch (err) {
       toast.error(getApiError(err))
@@ -145,6 +171,7 @@ export default function Subscriptions() {
               key={sub.id}
               sub={sub}
               syncing={syncing.includes(sub.id)}
+              busy={syncing.length > 0}
               onSync={() => handleSync(sub)}
               onEdit={() => setEditSub(sub)}
               onDelete={() => handleDelete(sub)}
@@ -171,9 +198,10 @@ export default function Subscriptions() {
 }
 
 function SubCard({
-  sub, syncing, onSync, onEdit, onDelete,
+  sub, busy, syncing, onSync, onEdit, onDelete,
 }: {
   sub: Subscription
+  busy: boolean
   syncing: boolean
   onSync: () => void
   onEdit: () => void
@@ -233,7 +261,7 @@ function SubCard({
         <div className="flex items-center gap-1 flex-shrink-0">
           <button
             className="btn-secondary text-xs"
-            disabled={syncing}
+            disabled={busy || !sub.enabled}
             onClick={onSync}
             title="Sync now" aria-label={`Sync ${sub.name}`}
           >
