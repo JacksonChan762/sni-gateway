@@ -20,6 +20,7 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=10
     env:
+      SNI_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/gateway_test?sslmode=disable
       PGHOST: localhost
       PGUSER: postgres
       PGPASSWORD: test
@@ -41,11 +42,33 @@ jobs:
           for f in go.mod go.sum internal/docker/client.go internal/docker/singbox.go; do
             gzip -cn "$f" | base64 -w 3000 | sed "s|^|manifest ${f##*/} |"
           done
-          go test ./...
+          go test -v ./...
       - name: Check dependency advisories
         if: always()
         working-directory: backend
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           (cd cmd/server && govulncheck -scan=module)
           govulncheck ./...
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache-dependency-path: backend/go.sum
+      - name: Build the local gateway image
+        run: (cd backend && go mod tidy) && docker build --pull -f backend/Dockerfile -t sni-gateway:check .
+      - name: Scan runtime dependencies
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78
+        with:
+          image-ref: sni-gateway:check
+          version: v0.77.0
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          cache: false

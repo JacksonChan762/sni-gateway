@@ -28,8 +28,8 @@ func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config
 		return err
 	}
 	resp, err := c.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Config: &container.Config{Image: SingBoxImage, Cmd: []string{"run", "-c", "/tmp/sing-box.json"}},
-		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(mode), RestartPolicy: container.RestartPolicy{Name: "unless-stopped"}},
+		Config:           &container.Config{Image: SingBoxImage, Cmd: []string{"run", "-c", "/tmp/sing-box.json"}},
+		HostConfig:       &container.HostConfig{NetworkMode: container.NetworkMode(mode), RestartPolicy: container.RestartPolicy{Name: "unless-stopped"}},
 		NetworkingConfig: &network.NetworkingConfig{},
 		Name:             containerName,
 	})

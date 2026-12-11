@@ -88,6 +88,13 @@ func main() {
 
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
+	indexDone := make(chan struct{})
+	go func() {
+		defer close(indexDone)
+		if err := db.EnsureRuleIndexes(ctx, db.DB); err != nil && ctx.Err() == nil {
+			log.Printf("Rule search indexes unavailable, continuing with standard search: %v", err)
+		}
+	}()
 	catalog.StartUpdater(ctx, cfg.ProviderCatalogPath, updateInterval)
 	geo, policy := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
 	ingress := &gateway.Server{
@@ -122,6 +129,7 @@ func main() {
 	}
 	stopSignals()
 	<-ddnsDone
+	<-indexDone
 	if sqlDB, err := db.DB.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
