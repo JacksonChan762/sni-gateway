@@ -11,9 +11,9 @@ import (
 // RoutingTable resolves priority at compile time so nginx can use hostname
 // hashes instead of scanning a regular expression for every suffix rule.
 type RoutingTable struct {
-	exact  map[string]*models.Rule
-	suffix map[string]*models.Rule
-	exits  map[uint]models.Exit
+	exact      map[string]*models.Rule
+	suffix     map[string]*models.Rule
+	exits      map[uint]models.Exit
 	referenced map[uint]bool
 }
 

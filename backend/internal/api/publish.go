@@ -1,8 +1,8 @@
 package api
 
 import (
-	"fmt"
 	"errors"
+	"fmt"
 	"sni-gateway/internal/db"
 	"sni-gateway/internal/models"
 	"sni-gateway/internal/services"
@@ -55,7 +55,9 @@ func (h *PublishHandler) Apply(c *fiber.Ctx) error {
 }
 
 func (h *PublishHandler) Revisions(c *fiber.Ctx) error {
-	archive, ok := h.generator.(interface{ Revisions() ([]services.Revision, error) })
+	archive, ok := h.generator.(interface {
+		Revisions() ([]services.Revision, error)
+	})
 	if !ok {
 		return c.JSON([]services.Revision{})
 	}

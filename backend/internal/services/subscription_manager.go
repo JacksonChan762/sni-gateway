@@ -119,6 +119,9 @@ type SyncReview struct {
 }
 
 func (r *SyncReview) Error() string {
+	if r.After*2 >= r.Before {
+		return "subscription changed after review; retry sync to review the current list"
+	}
 	return fmt.Sprintf("subscription would shrink from %d to %d rules; confirm the downloaded list before replacing", r.Before, r.After)
 }
 
@@ -126,7 +129,7 @@ func checkReplacement(existing, parsed int, body []byte, confirmation string) er
 	if parsed == 0 {
 		return errors.New("no valid rules in subscription; previous rules retained")
 	}
-	if parsed*2 < existing {
+	if parsed*2 < existing || confirmation != "" {
 		digest := fmt.Sprintf("%x", sha256.Sum256(body))
 		if digest != confirmation {
 			return &SyncReview{digest, existing, parsed}

@@ -114,6 +114,11 @@ func TestIsolatedSyncPostgres(t *testing.T) {
 	if !errors.As(manager.SyncSubscription(1), &review) {
 		t.Fatal("large removal did not require confirmation")
 	}
+	feed.Store("d.example\ne.example\nf.example")
+	if err := manager.SyncConfirmed(1, review.Digest); err == nil || p.ExitName("a.example") != "west" {
+		t.Fatal("a different feed bypassed digest confirmation")
+	}
+	feed.Store("d.example")
 	if err := manager.SyncConfirmed(1, review.Digest); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +167,38 @@ func TestIsolatedSyncPostgres(t *testing.T) {
 	if err := reloaded.RollbackRevision("../routes"); !errors.Is(err, ErrUnavailableRevision) {
 		t.Fatal("unexpected revision accepted", err)
 	}
+	manager.configGen = reloaded
+	// Block an old download while settings change, then release it. Only the
+	// new URL may supply rules, even if the first request finishes later.
+	started, release := make(chan struct{}), make(chan struct{})
+	oldFeed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		select {
+		case <-release:
+			_, _ = w.Write([]byte("stale.example"))
+		case <-r.Context().Done():
+		}
+	}))
+	defer oldFeed.Close()
+	defer oldFeed.CloseClientConnections()
+	exec("UPDATE subscriptions SET url=?, updated_at=now()", oldFeed.URL)
+	oldDone, newDone := make(chan error, 1), make(chan error, 1)
+	go func() { oldDone <- manager.SyncSubscription(1) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old download did not start")
+	}
+	feed.Store("fresh.example")
+	exec("UPDATE subscriptions SET url=?, updated_at=now()", srv.URL)
+	go func() { newDone <- manager.SyncAfterEdit(1) }()
+	close(release)
+	if err := <-oldDone; err == nil {
+		t.Fatal("stale download was committed")
+	}
+	if err := <-newDone; err != nil || reloaded.ExitName("fresh.example") != "west" || reloaded.ExitName("stale.example") != "" {
+		t.Fatal("edit did not sync the new feed", err)
+	}
 	exec("TRUNCATE publish_histories")
 	exec("INSERT INTO publish_histories (id,created_at) VALUES (1,now()-interval '10 days'),(2,now()-interval '8 days')")
 	exec("INSERT INTO exit_runtime_events VALUES (1,now()-interval '10 days'),(2,now())")
@@ -187,7 +224,7 @@ func TestEditedSubscriptionWaitsForOldJobAndCancels(t *testing.T) {
 	select {
 	case <-done:
 		t.Fatal("edit sync dropped while an old download was running")
-	case <-time.After(25*time.Millisecond):
+	case <-time.After(25 * time.Millisecond):
 	}
 	sm.Stop()
 	select {

@@ -17,12 +17,12 @@ import (
 
 type ExitManager struct {
 	invalidateProbe func(uint)
-	root        context.Context
-	refresh     sync.WaitGroup
-	operationMu sync.RWMutex
-	exitMu      sync.Mutex
-	exitLocks   map[uint]*sync.Mutex
-	docker      *docker.Client
+	root            context.Context
+	refresh         sync.WaitGroup
+	operationMu     sync.RWMutex
+	exitMu          sync.Mutex
+	exitLocks       map[uint]*sync.Mutex
+	docker          *docker.Client
 }
 
 func NewExitManager(dockerClient *docker.Client) *ExitManager {

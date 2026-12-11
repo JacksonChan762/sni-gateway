@@ -3,8 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"errors"
+	"fmt"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -168,7 +168,6 @@ func (h *ExitHandler) Create(c *fiber.Ctx) error {
 			}
 			return c.Status(500).JSON(fiber.Map{"saved": false, "stage": "runtime", "code": "create_failed",
 				"error": fmt.Sprintf("failed to create exit runtime: %v", err)})
-
 		}
 	}
 	h.publisher.InvalidatePending()
@@ -178,12 +177,14 @@ func (h *ExitHandler) Create(c *fiber.Ctx) error {
 }
 
 func (h *ExitHandler) changeExit(id uint, change func() error) error {
-	if guard, ok := h.publisher.(interface{ WithExitChange(uint, func() error) error }); ok {
-		if err := guard.WithExitChange(id, change); errors.Is(err, services.ErrPublishedExit) {
+	if guard, ok := h.publisher.(interface {
+		WithExitChange(uint, func() error) error
+	}); ok {
+		err := guard.WithExitChange(id, change)
+		if errors.Is(err, services.ErrPublishedExit) {
 			return fiber.NewError(fiber.StatusConflict, err.Error())
-		} else {
-			return err
 		}
+		return err
 	}
 	return change()
 }

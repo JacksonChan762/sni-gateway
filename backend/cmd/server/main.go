@@ -88,6 +88,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Load published routes: %v", err)
 	}
+	monitor := services.NewExitMonitor(options, exitMgr, cfgGen.PublishedExit)
 	subMgr := services.NewSubscriptionManager(cfgGen)
 	restartScheduler := services.NewExitRestartScheduler(exitMgr, cfg.ExitRestartCron)
 
@@ -107,7 +108,6 @@ func main() {
 	}()
 	catalogDone := catalog.StartUpdater(ctx, cfg.ProviderCatalogPath, updateInterval)
 	geo, policy, geoDone := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
-	monitor := services.NewExitMonitor(options, exitMgr, cfgGen.PublishedExit)
 	ingress := &gateway.Server{
 		Backup: monitor.Backup,
 		Router: cfgGen, Access: policy, HTTPAddr: ":80", TLSAddr: ":443",

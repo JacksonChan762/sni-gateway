@@ -175,12 +175,13 @@ restoring a dump would discard later changes.
 5. If database restoration is required, stop writers and have an operator restore the
    custom-format dump with `pg_restore` after reviewing the data-loss implications.
 
-The Publish page's rollback restores the previous routing table only; it does not roll back
-application code or database migrations.
+The **Publish** page restores the previous routing table or a selected archived revision. It leaves application code, database rows and access policy unchanged. Back up the full route volume, including the current JSON, the adjacent `.bak` and the `.history/` directory. Plan for up to five archived snapshots in addition to the current and previous files. Database history retention is independent of this limit.
 
 ## Development verification
 
-Run `python3 scripts/tests/test_update.py` to check updater behavior with temporary Git
+The image CI job builds the pre-v2 commit `5f533b2` and the proposed image. It checks clean installation, upgrades the pinned database and route volume, then restores a custom-format dump and route archive into a separate database and volume. The fixture uses an internal Docker network, synthetic rules and no host Docker socket inside the gateway. Validate real provider connectivity separately.
+
+Run `python3 -m unittest discover -s scripts/tests -v` to check updater behavior with temporary Git
 repositories and a simulated Docker CLI. These tests do not contact your upstream or
 change a running deployment. They cover check-only mode, local-change protection,
 backups, successful deployment, repeat runs, and backup/build/health failures.

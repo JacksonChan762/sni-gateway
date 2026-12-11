@@ -92,18 +92,12 @@ func (h *SubscriptionHandler) Create(c *fiber.Ctx) error {
 		return err
 	}
 	h.generator.InvalidatePending()
+	var syncErr error
 	if sub.Enabled {
 		h.manager.Schedule(sub)
-		if err := h.manager.SyncAfterEdit(sub.ID); err != nil {
-			// The row is already durable. Return it with sync status so clients
-			// retry the download instead of creating a duplicate subscription.
-			sub.LastSyncStatus, sub.LastError = "failed", err.Error()
-		}
+		syncErr = h.manager.SyncAfterEdit(sub.ID)
 	}
-	if err := db.DB.Preload("Exit", publicExit).First(&sub, sub.ID).Error; err != nil {
-		return err
-	}
-	return c.Status(201).JSON(sub)
+	return savedSubscription(c, 201, sub, syncErr)
 }
 
 func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
@@ -169,13 +163,10 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 	}
 	h.generator.InvalidatePending()
 
+	var syncErr error
 	if sub.Enabled {
 		h.manager.Schedule(sub)
-		if err := h.manager.SyncAfterEdit(sub.ID); err != nil {
-			// The row is already durable. Return it with sync status so clients
-			// retry the download instead of creating a duplicate subscription.
-			sub.LastSyncStatus, sub.LastError = "failed", err.Error()
-		}
+		syncErr = h.manager.SyncAfterEdit(sub.ID)
 	} else {
 		h.manager.Unschedule(sub.ID)
 		if h.generator != nil {
@@ -185,10 +176,22 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 		}
 	}
 
-	if err := db.DB.Preload("Exit", publicExit).First(&sub, sub.ID).Error; err != nil {
-		return err
+	return savedSubscription(c, 200, sub, syncErr)
+}
+
+// A failed initial download does not undo the committed settings. Keep the
+// resource identity even when reloading sync metadata is temporarily impossible.
+func savedSubscription(c *fiber.Ctx, status int, sub models.Subscription, syncErr error) error {
+	var current models.Subscription
+	if err := db.DB.Preload("Exit", publicExit).First(&current, sub.ID).Error; err == nil {
+		sub = current
+	} else {
+		sub.LastSyncStatus, sub.LastError = "failed", "Saved. Refresh to verify sync status."
 	}
-	return c.JSON(sub)
+	if syncErr != nil && sub.LastSyncStatus != "failed" {
+		sub.LastSyncStatus, sub.LastError = "failed", syncErr.Error()
+	}
+	return c.Status(status).JSON(sub)
 }
 
 func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
@@ -213,7 +216,7 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 	h.generator.InvalidatePending()
 	if h.generator != nil {
 		if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
-				return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "publish", "code": "publish_failed", "error": "Subscription change saved. Publish routes to retry activation."})
+			return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "publish", "code": "publish_failed", "error": "Subscription change saved. Publish routes to retry activation."})
 		}
 	}
 	return c.JSON(fiber.Map{"message": "deleted"})

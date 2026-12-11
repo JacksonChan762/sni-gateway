@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	ErrPublishedExit = errors.New("exit is still in published routes; remap or disable its rules and publish first")
+	ErrPublishedExit       = errors.New("exit is still in published routes; remap or disable its rules and publish first")
 	ErrUnavailableRevision = errors.New("route revision unavailable")
-	revisionID = regexp.MustCompile(`^[0-9]{19}-[a-f0-9]{16}$`)
+	revisionID             = regexp.MustCompile(`^[0-9]{19}-[a-f0-9]{16}$`)
 )
 
 // WithExitChange serializes destructive edits with publication and rollback.
@@ -33,7 +33,7 @@ func (p *RoutePublisher) WithExitChange(id uint, change func() error) error {
 }
 
 type Revision struct {
-	ID string `json:"id"`
+	ID        string    `json:"id"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -45,7 +45,7 @@ func (p *RoutePublisher) Revisions() ([]Revision, error) {
 
 func (p *RoutePublisher) revisions() ([]Revision, error) {
 	out := []Revision{}
-	files, err := os.ReadDir(p.path+".history")
+	files, err := os.ReadDir(p.path + ".history")
 	if os.IsNotExist(err) {
 		return out, nil
 	}
@@ -53,7 +53,7 @@ func (p *RoutePublisher) revisions() ([]Revision, error) {
 		return nil, err
 	}
 	// ReadDir sorts by name. The fixed-width timestamp comes first.
-	for i := len(files)-1; i >= 0; i-- {
+	for i := len(files) - 1; i >= 0; i-- {
 		f := files[i]
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !f.Type().IsRegular() || !revisionID.MatchString(id) {
@@ -67,7 +67,7 @@ func (p *RoutePublisher) revisions() ([]Revision, error) {
 }
 
 func (p *RoutePublisher) archive(data []byte) error {
-	dir := p.path+".history"
+	dir := p.path + ".history"
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}

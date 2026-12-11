@@ -92,6 +92,10 @@ The `config_yaml` import/export format is also accepted. WireGuard uses a `servi
 | `GET /api/exits/:id/logs` | Return sing-box logs; legacy Gluetun exits retain their old logs until converted |
 | `GET /api/exits/:id/config` | Return configuration including secrets; handle carefully |
 
+An explicit `"enabled": false` is preserved when creating an exit, subscription, manual rule or mixed rule batch. A disabled exit does not start. A disabled subscription does not download.
+
+Before renaming, disabling or removing a referenced exit, move its rules to another exit or disable them, then publish. The live snapshot includes lower-priority rules that another change could reveal. Protected operations return HTTP 409 while the published reference remains. A delete with active database dependencies still returns HTTP 400 with counts. Runtime failures during create or update include `saved`, `stage` and `code`. If cleanup fails, inspect the retained `exit_id` before retrying.
+
 Starting an exit probes its public IP through the sing-box SOCKS listener. A successful probe records `status: "running"` and `public_ip`. A failed probe preserves the exit as `status: "unhealthy"` so its logs can be inspected and the connection retried. `POST /api/exits/:id/start` and `/restart` return the resulting status and public IP. For automatic server selection, provide a country, a city, or both. When a city is set, server selection ignores the country; the country only filters cities in the picker. Every connection tests up to four distinct catalog endpoints through the VPN and records the one with the shortest successful connect-and-public-IP probe as `endpoint_ip`. The previously chosen endpoint remains eligible and can win again. The catalog holds VPN endpoint IPs from Gluetun servers data and checks upstream daily; `public_ip` is measured through the connected VPN.
 
 The trial time covers container startup through the successful public-IP probe. Each candidate has a 40-second probe deadline, with a five-minute overall connection deadline. If more than four endpoints match, four are sampled and the fastest successful sample is chosen. If the first choice fails on final connection, another successful sample is tried. `GET /api/exits/:id/status` and `POST /api/exits/:id/test` probe the current connection. Automatic provider exits keep the chosen catalog endpoint until `/restart` reruns endpoint selection.
@@ -132,7 +136,7 @@ Set `folder_id` on a manual rule when creating, editing, or importing it in bulk
 
 Subscriptions use `GET/POST /api/subscriptions`, `PUT/DELETE /api/subscriptions/:id`, and `POST /api/subscriptions/:id/sync`. A subscription includes `name`, `url`, `exit_id`, `enabled`, and `interval_minutes`. A changed feed replaces that subscription's rules over the live snapshot. Other subscriptions and unpublished manual rules remain separate. Disable and delete follow the same isolation rule. A renamed exit may require a manual publish before retrying. Up to four distinct feeds run concurrently.
 
-The sync endpoint retains the previous rules if the download fails, exceeds 10 MiB or yields no valid domains. Empty replacements cannot be confirmed. A nonempty replacement with less than half the previous count requires review. The explicit sync endpoint returns HTTP 409 with `error`, `before`, `after` and `sha256`. The digest covers the downloaded bytes before parsing. If an initial create or update reports a sync error, check the existing subscription before creating it again.
+The sync endpoint retains the previous rules if the download fails, exceeds 10 MiB or yields no valid domains. Empty replacements cannot be confirmed. A nonempty replacement with less than half the previous count requires review. The explicit sync endpoint returns HTTP 409 with `error`, `before`, `after` and `sha256`. The digest covers the downloaded bytes before parsing. A committed create returns HTTP 201 and an update returns HTTP 200 even when the follow-up download fails. Inspect `id`, `last_sync_status` and `last_error`. Retry sync on the saved ID. An edit waits for an older download, which cannot overwrite changed settings. If removal has committed but automatic publication fails, the error includes `saved: true`, `stage: "publish"` and `code: "publish_failed"`. Check the draft and publish to retry activation.
 
 1. Fetch the feed privately and inspect the proposed removal. Check its SHA-256 against the response.
 2. Only after approval, retry the same request using the reviewed digest. The server downloads the feed again and checks the bytes if the guard still applies.
@@ -143,7 +147,7 @@ curl --fail-with-body -X POST "$BASE/api/subscriptions/$ID/sync" \
   -H "X-Confirm-Subscription-SHA256: $REVIEWED_SHA256"
 ```
 
-Do not automatically echo a conflict digest back to the API. If the file changes, review the new response. The console can request synchronization. Confirmation currently uses the API.
+Do not automatically echo a conflict digest back to the API. If the file changes, review the new response. In the console, choose **Sync** to see the counts and digest. Verify the source before choosing **Replace and publish**. Cancelling retains the published rules. A changed digest rejects the approved retry even if the new list has grown.
 
 ## Publish
 
@@ -154,7 +158,11 @@ Do not automatically echo a conflict digest back to the API. If the file changes
 | `POST /api/publish/validate` | Validate rules and referenced exits without applying |
 | `POST /api/publish/apply` | Persist and activate the snapshot for new connections |
 | `POST /api/publish/rollback` | Activate the previous snapshot |
+| `GET /api/publish/revisions` | Return up to five archived route IDs and UTC timestamps, newest first |
+| `POST /api/publish/rollback?revision=<id>` | Restore the selected archived snapshot |
 | `GET /api/publish/history` | List recent publication events |
+
+Validation and publication reject enabled rules with unassigned, missing or disabled exits. Automatic subscription publication records changes and failures in history. For a selected rollback, use an opaque ID from the revisions endpoint. An expired revision or an incompatible referenced exit returns HTTP 409. Refresh the list before choosing again. The no-argument endpoint still uses the previous backup.
 
 The published snapshot is separate from editable database rules and survives backend restarts. Existing TCP connections keep their selected exit. New connections use the latest published snapshot. Rollback exchanges the active and previous snapshots without changing the draft, application image or access policy. Status returns `{"pending":true}` or `{"pending":false}`. Local writes invalidate the result immediately. Direct database edits can take up to five minutes to appear.
 

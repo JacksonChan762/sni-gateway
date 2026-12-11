@@ -31,10 +31,10 @@ type geoSnapshot struct {
 }
 
 type GeoIP struct {
-	path   string
-	maxAge time.Duration
+	path       string
+	maxAge     time.Duration
 	autoUpdate bool
-	active atomic.Pointer[geoSnapshot]
+	active     atomic.Pointer[geoSnapshot]
 }
 
 func NewGeoIP(path string, maxAge time.Duration, autoUpdate ...bool) *GeoIP {

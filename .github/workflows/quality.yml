@@ -42,8 +42,12 @@ jobs:
         if: always()
         working-directory: backend
         run: |
-          gofmt -w cmd internal
-          git diff -U1 -- '*.go'
+          files=$(gofmt -l cmd internal)
+          if [[ -n "$files" ]]; then
+            echo "$files"
+            gofmt -d cmd internal
+            exit 1
+          fi
       - name: Check dependency advisories
         if: always()
         working-directory: backend

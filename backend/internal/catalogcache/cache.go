@@ -35,7 +35,7 @@ type Shared interface {
 // Query contains only fields that affect the response. No raw URL or headers.
 type Query struct {
 	Kind, Revision, Provider, Protocol, Country, Search string
-	Offset, Limit                                     int
+	Offset, Limit                                       int
 }
 
 func (q Query) key() string {
