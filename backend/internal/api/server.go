@@ -3,6 +3,7 @@ package api
 import (
 	"time"
 
+	"sni-gateway/internal/catalogcache"
 	"sni-gateway/internal/config"
 	"sni-gateway/internal/gateway"
 	"sni-gateway/internal/services"
@@ -14,6 +15,7 @@ import (
 )
 
 type Server struct {
+	catalog *catalogcache.Cache
 	monitor *services.ExitMonitor
 	app     *fiber.App
 	exits   *ExitHandler
@@ -45,6 +47,7 @@ func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *servic
 
 	s := &Server{
 		app:     app,
+		catalog: catalogcache.New(nil),
 		exits:   NewExitHandler(exitMgr, cfgGen),
 		rules:   NewRuleHandler(cfgGen),
 		subs:    NewSubscriptionHandler(subMgr, cfgGen),
@@ -105,9 +108,9 @@ func (s *Server) registerRoutes() {
 	api.Post("/subscriptions/:id/sync", s.subs.Sync)
 
 	// Exits
-	api.Get("/providers", listVPNProviders)
-	api.Get("/providers/locations", listVPNLocations)
-	api.Get("/providers/servers", searchVPNServers)
+	api.Get("/providers", s.cacheCatalog("providers", listVPNProviders))
+	api.Get("/providers/locations", s.cacheCatalog("locations", listVPNLocations))
+	api.Get("/providers/servers", s.cacheCatalog("servers", searchVPNServers))
 	api.Get("/exits", s.exits.List)
 	api.Post("/exits", s.exits.Create)
 	api.Post("/exits/stop-all", s.exits.StopAll)

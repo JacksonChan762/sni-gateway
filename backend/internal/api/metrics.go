@@ -48,6 +48,12 @@ func (s *Server) metrics(c *fiber.Ctx) error {
 		metric("db_wait_total", "counter", state.WaitCount)
 		metric("db_wait_seconds_total", "counter", state.WaitDuration.Seconds())
 	}
+	if s.catalog != nil {
+		hits, misses, failures := s.catalog.Stats()
+		metric("catalog_cache_hits_total", "counter", hits)
+		metric("catalog_cache_misses_total", "counter", misses)
+		metric("catalog_cache_errors_total", "counter", failures)
+	}
 	if s.monitor != nil {
 		results := s.monitor.Results()
 		names := make([]string, 0, len(results))
