@@ -153,13 +153,21 @@ curl --noproxy '*' --max-time 30 \
 
 若 Docker socket 回報權限不足，請檢查 `docker info` 與目前登入工作階段的群組。管理員授予 Docker 存取權後，需重新登入讓群組變更生效。若程式健康但 HTTPS 失敗，請查看出口日誌並執行 **Check status**；即使容器正在執行，DNS 或通道逾時仍可能造成轉送失敗。
 
+## 規則搜尋及監控
+
+完成資料庫遷移後，後端會在背景以 `CREATE INDEX CONCURRENTLY` 建立出口索引及 GIN 三字組索引。後者需要 PostgreSQL 的 `pg_trgm` 擴充功能。若託管資料庫限制安裝擴充功能，可由管理員先啟用 `pg_trgm`，再重啟後端。未建立索引時仍可搜尋。首次建立會額外使用磁碟空間和 I/O。若途中中斷，請檢查 `idx_rules_exit_id` 和 `idx_rules_pattern_trgm` 的有效性，再重建失效的索引。
+
+儀表板透過一條 PostgreSQL 查詢取得統計數字及最近一次發佈紀錄。資料庫查詢失敗時，`GET /api/stats` 會回傳 HTTP 503，畫面亦會提示目前顯示的是較早取得的資料。
+
 ## 開發驗證
+
+建議使用 Go 1.27 最新修補版本及 Node.js 22.12 或以上。CI 會以獨立的 PostgreSQL 16 資料庫執行整合測試。在本機執行時，可設定 `SNI_TEST_DATABASE_URL` 指向允許建立 `pg_trgm` 的專用測試資料庫。
 
 ```bash
 (cd backend && go test -race ./... && go vet ./...)
 python3 -m unittest discover -s scripts/tests -v
 bash -n sni-gateway.sh
-(cd frontend && npm ci && npm run test:licenses && npm run build)
+(cd frontend && npm ci && npm audit && npm run test:licenses && node --experimental-strip-types --test build/exit-config.test.mjs && npm run build)
 
 # 透過 Docker 建置完整程式
 docker build -f backend/Dockerfile -t sni-gateway-local:dev .

@@ -151,13 +151,21 @@ The response should be the selected VPN's public IP. `--resolve` sends the conne
 
 If Docker reports permission denied for its socket, check `docker info` and your current session's group membership. After an administrator grants Docker access, start a new login session so the group change takes effect. If the application is healthy but HTTPS fails, inspect the exit logs and use **Check status**; DNS or tunnel timeouts can prevent forwarding even while the container is running.
 
+## Search performance and monitoring
+
+After migration the backend creates the rule exit index and the GIN trigram index in the background with `CREATE INDEX CONCURRENTLY`. PostgreSQL needs `pg_trgm` for the latter. If a managed database restricts extensions, its administrator can enable `pg_trgm` and restart the backend. Searches still work without the indexes. The first build uses additional disk space and I/O. If a build is interrupted, check the validity of `idx_rules_exit_id` and `idx_rules_pattern_trgm` before rebuilding any invalid index.
+
+The dashboard reads the counts and latest publication in one PostgreSQL statement. On database errors, `GET /api/stats` returns HTTP 503 and the UI marks cached readings as stale.
+
 ## Development checks
+
+Use a current Go 1.27 patch release and Node.js 22.12 or later. CI runs integration tests against a disposable PostgreSQL 16 database. To include these tests locally, set `SNI_TEST_DATABASE_URL` to a dedicated test database where creating the `pg_trgm` extension is allowed.
 
 ```bash
 (cd backend && go test -race ./... && go vet ./...)
 python3 -m unittest discover -s scripts/tests -v
 bash -n sni-gateway.sh
-(cd frontend && npm ci && npm run test:licenses && npm run build)
+(cd frontend && npm ci && npm audit && npm run test:licenses && node --experimental-strip-types --test build/exit-config.test.mjs && npm run build)
 
 # Build the complete application using Docker
 docker build -f backend/Dockerfile -t sni-gateway-local:dev .

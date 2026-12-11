@@ -33,6 +33,10 @@ jobs:
       - run: npm run test:licenses
       - run: node --experimental-strip-types --test build/exit-config.test.mjs
       - run: npm run build
+      - name: Verify checked-in browser bundle and licenses
+        run: |
+          git diff --exit-code --stat -- ../backend/public
+          test -z "$(git ls-files --others --exclude-standard -- ../backend/public)"
       - name: Check desktop and mobile flows with fixture data
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright-core@1.56.1
