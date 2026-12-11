@@ -14,6 +14,7 @@ type RoutingTable struct {
 	exact  map[string]*models.Rule
 	suffix map[string]*models.Rule
 	exits  map[uint]models.Exit
+	referenced map[uint]bool
 }
 
 func preferredRule(a, b *models.Rule) *models.Rule {
@@ -30,7 +31,7 @@ func preferredRule(a, b *models.Rule) *models.Rule {
 }
 
 func NewRoutingTable(rules []models.Rule, exits []models.Exit) (*RoutingTable, error) {
-	table := &RoutingTable{exact: make(map[string]*models.Rule), suffix: make(map[string]*models.Rule), exits: make(map[uint]models.Exit)}
+	table := &RoutingTable{referenced: make(map[uint]bool), exact: make(map[string]*models.Rule), suffix: make(map[string]*models.Rule), exits: make(map[uint]models.Exit)}
 	for _, exit := range exits {
 		if exit.Enabled {
 			table.exits[exit.ID] = exit
@@ -43,6 +44,7 @@ func NewRoutingTable(rules []models.Rule, exits []models.Exit) (*RoutingTable, e
 		if _, ok := table.exits[*original.ExitID]; !ok {
 			continue
 		}
+		table.referenced[*original.ExitID] = true
 		r := original
 		r.Pattern = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(r.Pattern), "."))
 		if !ValidDomain(r.Pattern) {

@@ -28,12 +28,14 @@ func EnsureRuleIndexes(ctx context.Context, database *gorm.DB) error {
 	var valid int64
 	err := conn.Raw(`SELECT count(*) FROM pg_index
 		WHERE indrelid = 'rules'::regclass AND indisvalid
-		AND indexrelid IN (to_regclass('idx_rules_exit_id'), to_regclass('idx_rules_pattern_trgm'))`).Scan(&valid).Error
+		AND indexrelid IN (to_regclass('idx_rules_exit_id'), to_regclass('idx_rules_cursor'),
+			to_regclass('idx_rules_source_cursor'), to_regclass('idx_rules_subscription'),
+			to_regclass('idx_rules_pattern_trgm'))`).Scan(&valid).Error
 	if err != nil {
 		return err
 	}
-	if valid != 2 {
-		return fmt.Errorf("check idx_rules_exit_id and idx_rules_pattern_trgm for interrupted builds")
+	if valid != 5 {
+		return fmt.Errorf("only %d of 5 rule indexes are valid; check for interrupted builds", valid)
 	}
 	return nil
 }

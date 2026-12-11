@@ -2,6 +2,7 @@ package api
 
 import (
 	"time"
+	"errors"
 
 	"sni-gateway/internal/catalogcache"
 	"sni-gateway/internal/config"
@@ -31,7 +32,12 @@ type Server struct {
 func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *services.SubscriptionManager, cfgGen services.Publisher, ingress *gateway.Server, access *AccessHandler) *Server {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			status := fiber.StatusInternalServerError
+			var httpErr *fiber.Error
+			if errors.As(err, &httpErr) {
+				status = httpErr.Code
+			}
+			return c.Status(status).JSON(fiber.Map{
 				"error": err.Error(),
 			})
 		},
@@ -130,6 +136,7 @@ func (s *Server) registerRoutes() {
 	api.Post("/publish/validate", s.publish.Validate)
 	api.Post("/publish/apply", s.publish.Apply)
 	api.Post("/publish/rollback", s.publish.Rollback)
+	api.Get("/publish/revisions", s.publish.Revisions)
 	api.Get("/publish/history", s.publish.History)
 
 	// Static files for frontend (must be last)

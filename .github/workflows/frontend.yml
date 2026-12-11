@@ -33,24 +33,11 @@ jobs:
       - run: npm run test:licenses
       - run: node --experimental-strip-types --test build/exit-config.test.mjs
       - run: npm run build
-      - name: Collect browser bundle hashes and changed static assets for refresh
-        run: |
-          python3 - <<'PY'
-          import pathlib,subprocess,base64,gzip
-          for p in sorted(pathlib.Path('../backend/public').rglob('*')):
-              if not p.is_file(): continue
-              sha = subprocess.check_output(['git','hash-object',str(p)],text=True).strip()
-              print('PUBFILE',p.as_posix()[3:],sha)
-              if subprocess.run(['git','cat-file','-e',sha],stderr=subprocess.DEVNULL).returncode==0: continue
-              data=base64.b64encode(gzip.compress(p.read_bytes())).decode()
-              for i in range(0,len(data),3000): print('PUBDATA',data[i:i+3000])
-          PY
       - name: Verify checked-in browser bundle and licenses
         run: |
           git diff --exit-code --stat -- ../backend/public
           test -z "$(git ls-files --others --exclude-standard -- ../backend/public)"
       - name: Check desktop and mobile flows with fixture data
-        if: always()
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright-core@1.56.1
           npm audit --prefix "$RUNNER_TEMP/browser" --audit-level=low

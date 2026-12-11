@@ -88,14 +88,16 @@ func (h *SubscriptionHandler) Create(c *fiber.Ctx) error {
 		Enabled:         enabled,
 		IntervalMinutes: interval,
 	}
-	if err := db.DB.Create(&sub).Error; err != nil {
+	if err := createEnabled(&sub, &sub.ID, &sub.Enabled); err != nil {
 		return err
 	}
 	h.generator.InvalidatePending()
 	if sub.Enabled {
 		h.manager.Schedule(sub)
-		if err := h.manager.SyncSubscription(sub.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		if err := h.manager.SyncAfterEdit(sub.ID); err != nil {
+			// The row is already durable. Return it with sync status so clients
+			// retry the download instead of creating a duplicate subscription.
+			sub.LastSyncStatus, sub.LastError = "failed", err.Error()
 		}
 	}
 	if err := db.DB.Preload("Exit", publicExit).First(&sub, sub.ID).Error; err != nil {
@@ -169,14 +171,16 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 
 	if sub.Enabled {
 		h.manager.Schedule(sub)
-		if err := h.manager.SyncSubscription(sub.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		if err := h.manager.SyncAfterEdit(sub.ID); err != nil {
+			// The row is already durable. Return it with sync status so clients
+			// retry the download instead of creating a duplicate subscription.
+			sub.LastSyncStatus, sub.LastError = "failed", err.Error()
 		}
 	} else {
 		h.manager.Unschedule(sub.ID)
 		if h.generator != nil {
 			if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
-				return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+				return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "publish", "code": "publish_failed", "error": "Subscription change saved. Publish routes to retry activation."})
 			}
 		}
 	}
@@ -209,7 +213,7 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 	h.generator.InvalidatePending()
 	if h.generator != nil {
 		if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+				return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "publish", "code": "publish_failed", "error": "Subscription change saved. Publish routes to retry activation."})
 		}
 	}
 	return c.JSON(fiber.Map{"message": "deleted"})

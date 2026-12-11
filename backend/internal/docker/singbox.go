@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"errors"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -15,7 +16,7 @@ import (
 const SingBoxImage = "ghcr.io/sagernet/sing-box:v1.14.1"
 
 // CreateSingBoxContainer starts a per-exit VPN and SOCKS listener on vpn-net.
-func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config []byte, networkMode ...string) error {
+func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config []byte, networkMode ...string) (retErr error) {
 	containerName := "singbox-" + name
 	mode := VPNNetwork
 	if len(networkMode) != 0 {
@@ -36,6 +37,13 @@ func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if retErr != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			retErr = errors.Join(retErr, c.RemoveContainer(cleanup, resp.ID, true))
+		}
+	}()
 	var archive bytes.Buffer
 	writer := tar.NewWriter(&archive)
 	if err := writer.WriteHeader(&tar.Header{Name: "sing-box.json", Mode: 0600, Size: int64(len(config)), ModTime: time.Now()}); err != nil {
@@ -48,16 +56,13 @@ func (c *Client) CreateSingBoxContainer(ctx context.Context, name string, config
 		return err
 	}
 	if _, err := c.cli.CopyToContainer(ctx, resp.ID, client.CopyToContainerOptions{DestinationPath: "/tmp", Content: &archive}); err != nil {
-		_ = c.RemoveContainer(ctx, containerName, true)
 		return fmt.Errorf("install sing-box configuration: %w", err)
 	}
 	if _, err := c.cli.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
-		_ = c.RemoveContainer(ctx, containerName, true)
 		return err
 	}
 	if err := c.WaitForContainerRunning(ctx, containerName); err != nil {
 		failure := c.errorWithContainerLogs(ctx, containerName, err)
-		_ = c.RemoveContainer(ctx, containerName, true)
 		return failure
 	}
 	return nil

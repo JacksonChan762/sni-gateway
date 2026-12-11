@@ -46,7 +46,7 @@ func TestIsolatedSyncPostgres(t *testing.T) {
 	exec("CREATE TEMP TABLE exits(id bigint primary key,name text,enabled bool,runtime text,protocol text,provider text,config_json jsonb)")
 	exec("CREATE TEMP TABLE subscriptions(id bigint primary key,enabled bool,url text,exit_id bigint,updated_at timestamptz,last_error text,last_sync_at timestamptz,last_sync_status text)")
 	exec("CREATE TEMP TABLE rules(id bigserial primary key,pattern text,type text,exit_id bigint,priority int,source text,sub_id bigint,enabled bool,created_at timestamptz,updated_at timestamptz,folder_id bigint)")
-	exec("CREATE TEMP TABLE publish_histories(id bigint primary key,created_at timestamptz)")
+	exec("CREATE TEMP TABLE publish_histories(id bigserial primary key,created_at timestamptz,version text,status text,message text,config text)")
 	exec("CREATE TEMP TABLE exit_runtime_events(id bigint primary key,created_at timestamptz)")
 	exec("INSERT INTO exits VALUES (1,'west',true,'sing-box','wireguard','custom',?::jsonb)", `{"wireguard_private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","wireguard_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","wireguard_endpoint_ip":"203.0.113.10","wireguard_endpoint_port":"51820","wireguard_addresses":"10.2.0.2/32","wireguard_dns":"9.9.9.9:5353","wireguard_allowed_ips":"0.0.0.0/0"}`)
 	exec("INSERT INTO rules (pattern,type,exit_id,priority,source,enabled) VALUES ('live.example','exact',1,100,'manual',true)")
@@ -64,6 +64,19 @@ func TestIsolatedSyncPostgres(t *testing.T) {
 	if err != nil || strings.Contains(config, "private_key") {
 		t.Fatalf("unexpected publication: %v", err)
 	}
+	if err := p.WithExitChange(1, func() error { t.Fatal("live exit changed"); return nil }); !errors.Is(err, ErrPublishedExit) {
+		t.Fatal("live exit not protected", err)
+	}
+	exec("UPDATE exits SET enabled=false")
+	if _, err := p.Apply(); err == nil || p.ExitName("live.example") != "west" {
+		t.Fatal("published a disabled exit")
+	}
+	exec("UPDATE exits SET enabled=true")
+	exec("UPDATE rules SET exit_id=NULL")
+	if _, err := p.Preview(); err == nil {
+		t.Fatal("unassigned rule passed validation")
+	}
+	exec("UPDATE rules SET exit_id=1")
 	first, err := p.DraftTable()
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +140,30 @@ func TestIsolatedSyncPostgres(t *testing.T) {
 	if err != nil || reloaded.ExitName("draft.example") != "west" {
 		t.Fatal("persisted routes changed after restart")
 	}
-	exec("INSERT INTO publish_histories VALUES (1,now()-interval '10 days'),(2,now()-interval '8 days')")
+	if err := database.Model(&models.PublishHistory{}).Where("status='success' AND message LIKE 'Subscription %'").Count(&count).Error; err != nil || count != 3 {
+		t.Fatalf("subscription history: %d, %v", count, err)
+	}
+	list, err := reloaded.Revisions()
+	if err != nil || len(list) != 5 {
+		t.Fatal("archive after restart", list, err)
+	}
+	oldest := list[4].ID
+	exec("UPDATE exits SET name='renamed'")
+	if err := reloaded.RollbackRevision(oldest); !errors.Is(err, ErrUnavailableRevision) {
+		t.Fatal("restored renamed exit", err)
+	}
+	exec("UPDATE exits SET name='west'")
+	if err := reloaded.RollbackRevision(oldest); err != nil || reloaded.ExitName("live.example") != "west" {
+		t.Fatal("selected rollback", err)
+	}
+	if err := reloaded.RollbackRevision(oldest); !errors.Is(err, ErrUnavailableRevision) {
+		t.Fatal("revision should have expired", err)
+	}
+	if err := reloaded.RollbackRevision("../routes"); !errors.Is(err, ErrUnavailableRevision) {
+		t.Fatal("unexpected revision accepted", err)
+	}
+	exec("TRUNCATE publish_histories")
+	exec("INSERT INTO publish_histories (id,created_at) VALUES (1,now()-interval '10 days'),(2,now()-interval '8 days')")
 	exec("INSERT INTO exit_runtime_events VALUES (1,now()-interval '10 days'),(2,now())")
 	if err := db.PruneHistory(t.Context(), database, time.Now().AddDate(0, 0, -7)); err != nil {
 		t.Fatal(err)
@@ -137,5 +173,26 @@ func TestIsolatedSyncPostgres(t *testing.T) {
 		if err := database.Table(name).Pluck("id", &ids).Error; err != nil || len(ids) != 1 || ids[0] != 2 {
 			t.Fatalf("retention %s %v %v", name, ids, err)
 		}
+	}
+}
+
+func TestEditedSubscriptionWaitsForOldJobAndCancels(t *testing.T) {
+	sm := NewSubscriptionManager(nil)
+	sm.active[1] = make(chan struct{})
+	if sm.SyncSubscription(1) == nil {
+		t.Fatal("duplicate scheduled job accepted")
+	}
+	done := make(chan error, 1)
+	go func() { done <- sm.SyncAfterEdit(1) }()
+	select {
+	case <-done:
+		t.Fatal("edit sync dropped while an old download was running")
+	case <-time.After(25*time.Millisecond):
+	}
+	sm.Stop()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("edit sync did not stop")
 	}
 }

@@ -16,6 +16,7 @@ import (
 )
 
 type ExitManager struct {
+	invalidateProbe func(uint)
 	root        context.Context
 	refresh     sync.WaitGroup
 	operationMu sync.RWMutex
@@ -54,6 +55,9 @@ func (em *ExitManager) lockExit(id uint) func() {
 func (em *ExitManager) lockExitOnly(id uint) func() {
 	lock := em.exitLock(id)
 	lock.Lock()
+	if em.invalidateProbe != nil {
+		em.invalidateProbe(id)
+	}
 	return lock.Unlock
 }
 

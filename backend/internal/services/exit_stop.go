@@ -80,6 +80,11 @@ func (em *ExitManager) StopAll(ctx context.Context) ([]ExitStopResult, error) {
 	if err := db.DB.Order("id ASC").Find(&exits).Error; err != nil {
 		return nil, err
 	}
+	if em.invalidateProbe != nil {
+		for _, e := range exits {
+			em.invalidateProbe(e.ID)
+		}
+	}
 	results := make([]ExitStopResult, len(exits))
 	jobs := make(chan int)
 	var workers sync.WaitGroup

@@ -132,7 +132,7 @@ func (h *RuleHandler) Create(c *fiber.Ctx) error {
 	if err := ensureRuleFoldersExist([]models.Rule{rule}); err != nil {
 		return ruleFolderReferenceResponse(c, err)
 	}
-	if err := db.DB.Create(&rule).Error; err != nil {
+	if err := createEnabled(&rule, &rule.ID, &rule.Enabled); err != nil {
 		return ruleFolderReferenceResponse(c, err)
 	}
 	h.publisher.InvalidatePending()
@@ -176,7 +176,7 @@ func (h *RuleHandler) CreateBulk(c *fiber.Ctx) error {
 		return ruleFolderReferenceResponse(c, err)
 	}
 
-	if err := db.DB.Create(&rules).Error; err != nil {
+	if err := createRules(rules); err != nil {
 		return ruleFolderReferenceResponse(c, err)
 	}
 	h.publisher.InvalidatePending()

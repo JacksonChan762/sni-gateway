@@ -15,7 +15,11 @@ func TestProbeBackoff(t *testing.T) {
 			t.Fatal("premature restart")
 		}
 	}
-	if !r.record(false, now, 0, true) || r.RetryAt != now.Add(time.Minute) {
+	if !r.record(false, now, 0, true) || r.Attempts != 0 || !r.RetryAt.IsZero() {
+		t.Fatal("skipped recovery consumed a retry")
+	}
+	r.attempted(now)
+	if r.RetryAt != now.Add(time.Minute) {
 		t.Fatal("first attempt")
 	}
 	for i := 0; i < 5; i++ {
@@ -23,7 +27,11 @@ func TestProbeBackoff(t *testing.T) {
 			t.Fatal("ignored cooldown")
 		}
 	}
-	if !r.record(false, r.RetryAt, 0, true) || r.RetryAt != now.Add(3*time.Minute) {
+	if !r.record(false, r.RetryAt, 0, true) {
+		t.Fatal("restart not due")
+	}
+	r.attempted(r.RetryAt)
+	if r.RetryAt != now.Add(3*time.Minute) {
 		t.Fatal("backoff")
 	}
 	if r.record(true, now, 0, true) || r.Attempts != 0 || !r.RetryAt.IsZero() {
@@ -36,6 +44,10 @@ func TestProbeBackoff(t *testing.T) {
 	m.results["b"] = r
 	if m.Backup("a") != "b" {
 		t.Fatal("healthy backup")
+	}
+	m.invalidate(r.ID)
+	if m.Backup("a") != "" {
+		t.Fatal("removed runtime is still eligible")
 	}
 	r.Checked = now.Add(-3 * time.Minute)
 	m.results["b"] = r

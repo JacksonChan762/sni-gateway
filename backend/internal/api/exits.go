@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"errors"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -20,6 +21,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ExitHandler struct {
@@ -141,22 +143,49 @@ func (h *ExitHandler) Create(c *fiber.Ctx) error {
 	if err := normalizeExitConfig(&exit); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := db.DB.Create(&exit).Error; err != nil {
+	if err := createEnabled(&exit, &exit.ID, &exit.Enabled); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	if enabled {
 		if err := h.manager.CreateAndStart(&exit); err != nil {
-			db.DB.Delete(&exit)
-			return c.Status(500).JSON(fiber.Map{
-				"error": fmt.Sprintf("failed to create exit runtime: %v", err),
+			h.publisher.InvalidatePending()
+			// Retain the record when runtime cleanup fails so it can be retried.
+			cleanup := h.changeExit(exit.ID, func() error {
+				if removeErr := h.manager.Delete(&exit); removeErr != nil {
+					return removeErr
+				}
+				return db.DB.Transaction(func(tx *gorm.DB) error {
+					if err := tx.Where("exit_id = ?", exit.ID).Delete(&models.ExitRuntimeEvent{}).Error; err != nil {
+						return err
+					}
+					return tx.Delete(&exit).Error
+				})
 			})
+			if cleanup != nil {
+				return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "cleanup", "code": "cleanup_failed", "exit_id": exit.ID,
+					"error": "Runtime failed. Exit retained for cleanup. Review its status before retrying."})
+			}
+			return c.Status(500).JSON(fiber.Map{"saved": false, "stage": "runtime", "code": "create_failed",
+				"error": fmt.Sprintf("failed to create exit runtime: %v", err)})
+
 		}
 	}
 	h.publisher.InvalidatePending()
 
 	exit.ConfigJSON = ""
 	return c.Status(201).JSON(exit)
+}
+
+func (h *ExitHandler) changeExit(id uint, change func() error) error {
+	if guard, ok := h.publisher.(interface{ WithExitChange(uint, func() error) error }); ok {
+		if err := guard.WithExitChange(id, change); errors.Is(err, services.ErrPublishedExit) {
+			return fiber.NewError(fiber.StatusConflict, err.Error())
+		} else {
+			return err
+		}
+	}
+	return change()
 }
 
 func (h *ExitHandler) Update(c *fiber.Ctx) error {
@@ -315,13 +344,30 @@ func (h *ExitHandler) Update(c *fiber.Ctx) error {
 		exit.EndpointIP = ""
 	}
 
-	if err := db.DB.Save(&exit).Error; err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	save := func() error {
+		result := db.DB.Model(&exit).Where("updated_at = ?", before.UpdatedAt).Select("*").Updates(&exit)
+		if result.Error != nil {
+			return fiber.NewError(400, result.Error.Error())
+		}
+		if result.RowsAffected != 1 {
+			return fiber.NewError(409, "exit changed during edit; refresh and retry")
+		}
+		return nil
+	}
+	var saveErr error
+	if before.Name != exit.Name || !exit.Enabled {
+		saveErr = h.changeExit(exit.ID, save)
+	} else {
+		saveErr = save()
+	}
+	if saveErr != nil {
+		return saveErr
 	}
 	h.publisher.InvalidatePending()
 
 	if err := h.manager.ReconcileAfterUpdate(&before, &exit); err != nil {
 		return c.Status(500).JSON(fiber.Map{
+			"saved": true, "stage": "runtime", "code": "reconcile_failed",
 			"error": fmt.Sprintf("exit updated but failed to apply runtime changes: %v", err),
 		})
 	}
@@ -1072,33 +1118,37 @@ func (h *ExitHandler) Delete(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := h.manager.Delete(&exit); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	if err := db.DB.Transaction(func(tx *gorm.DB) error {
-		summary, err := getExitDependencySummary(tx, exit.ID)
-		if err != nil {
+	if err := h.changeExit(exit.ID, func() error {
+		if err := h.manager.Delete(&exit); err != nil {
 			return err
 		}
-		if exitHasActiveDependencies(summary) {
-			return fiber.NewError(fiber.StatusBadRequest, "cannot delete exit with active dependencies")
-		}
-		if err := tx.Model(&models.Rule{}).Where("exit_id = ?", exit.ID).Update("exit_id", nil).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.Subscription{}).Where("exit_id = ?", exit.ID).Update("exit_id", nil).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("exit_id = ?", exit.ID).Delete(&models.ExitRuntimeEvent{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Delete(&exit).Error; err != nil {
-			return err
-		}
-		return nil
+		return db.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&exit, exit.ID).Error; err != nil {
+				return err
+			}
+			summary, err := getExitDependencySummary(tx, exit.ID)
+			if err != nil {
+				return err
+			}
+			if exitHasActiveDependencies(summary) {
+				return fiber.NewError(fiber.StatusBadRequest, "cannot delete exit with active dependencies")
+			}
+			if err := tx.Model(&models.Rule{}).Where("exit_id = ?", exit.ID).Update("exit_id", nil).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&models.Subscription{}).Where("exit_id = ?", exit.ID).Update("exit_id", nil).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("exit_id = ?", exit.ID).Delete(&models.ExitRuntimeEvent{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Delete(&exit).Error; err != nil {
+				return err
+			}
+			return nil
+		})
 	}); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return err
 	}
 	h.publisher.InvalidatePending()
 

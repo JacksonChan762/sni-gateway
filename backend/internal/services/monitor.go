@@ -79,10 +79,13 @@ func (r *ProbeResult) record(ok bool, now time.Time, duration time.Duration, rec
 	if !recoverEnabled || r.Failures < 3 || now.Before(r.RetryAt) {
 		return false
 	}
+	return true
+}
+
+func (r *ProbeResult) attempted(now time.Time) {
 	r.RetryAt = now.Add(min(30*time.Minute, time.Minute<<min(r.Attempts, 5)))
 	r.Attempts++
 	r.Failures = 0
-	return true
 }
 
 type ExitMonitor struct {
@@ -94,7 +97,21 @@ type ExitMonitor struct {
 }
 
 func NewExitMonitor(o MonitorOptions, em *ExitManager, published func(string) bool) *ExitMonitor {
-	return &ExitMonitor{opts: o, manager: em, published: published, results: make(map[string]ProbeResult)}
+	m := &ExitMonitor{opts: o, manager: em, published: published, results: make(map[string]ProbeResult)}
+	if em != nil {
+		em.invalidateProbe = m.invalidate
+	}
+	return m
+}
+
+func (m *ExitMonitor) invalidate(id uint) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for name, r := range m.results {
+		if r.ID == id {
+			delete(m.results, name)
+		}
+	}
 }
 
 func (m *ExitMonitor) Results() map[string]ProbeResult {
@@ -174,7 +191,9 @@ func (m *ExitMonitor) check(ctx context.Context, e models.Exit) {
 	m.mu.RLock()
 	result := m.results[e.Name]
 	m.mu.RUnlock()
-	result.ID = e.ID
+	if result.ID != e.ID {
+		result = ProbeResult{ID: e.ID}
+	}
 	start := time.Now()
 	ip, err := probeSingBoxPublicIPContext(ctx, e.Name)
 	if err != nil && ctx.Err() == nil {
@@ -183,14 +202,6 @@ func (m *ExitMonitor) check(ctx context.Context, e models.Exit) {
 	if ctx.Err() != nil {
 		return
 	}
-	restart := result.record(err == nil, time.Now(), time.Since(start), m.opts.Recover)
-	m.mu.Lock()
-	m.results[e.Name] = result
-	m.mu.Unlock()
-	if !m.opts.Recover {
-		return
-	}
-
 	// Recheck identity under the lifecycle lock. Never restart an exit stopped,
 	// renamed or edited while a probe was in flight.
 	em := m.manager
@@ -203,10 +214,22 @@ func (m *ExitMonitor) check(ctx context.Context, e models.Exit) {
 	if db.DB.WithContext(ctx).Where("id = ? AND name = ? AND enabled AND updated_at = ? AND status IN ?", e.ID, e.Name, e.UpdatedAt, []string{"running", "unhealthy"}).First(&current).Error != nil {
 		return
 	}
+	restart := result.record(err == nil, time.Now(), time.Since(start), m.opts.Recover)
+	m.mu.Lock()
+	m.results[e.Name] = result
+	m.mu.Unlock()
+	if !m.opts.Recover {
+		return
+	}
 	if restart && em.docker != nil {
 		recovery, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
-		err = em.recoverRuntime(recovery, current)
+		err = em.recoverRuntime(recovery, current, func() {
+			result.attempted(time.Now())
+			m.mu.Lock()
+			m.results[e.Name] = result
+			m.mu.Unlock()
+		})
 		if err == nil {
 			ip, err = probeProviderPublicIPFor(recovery, current.Name, 25*time.Second)
 		}
@@ -231,7 +254,7 @@ func (m *ExitMonitor) check(ctx context.Context, e models.Exit) {
 	}
 }
 
-func (em *ExitManager) recoverRuntime(ctx context.Context, e models.Exit) error {
+func (em *ExitManager) recoverRuntime(ctx context.Context, e models.Exit, attempted func()) error {
 	names := []string{"singbox-" + e.Name}
 	if e.Runtime == "gluetun" {
 		names = append([]string{"gluetun-" + e.Name}, names...)
@@ -245,6 +268,10 @@ func (em *ExitManager) recoverRuntime(ctx context.Context, e models.Exit) error 
 			return fmt.Errorf("runtime is not running")
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	attempted()
 	for _, name := range names {
 		if err := em.docker.RestartContainer(ctx, name); err != nil {
 			return err

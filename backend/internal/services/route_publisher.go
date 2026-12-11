@@ -162,27 +162,28 @@ func readRoutes(subID uint, validate bool) (routeSnapshot, error) {
 	checked := make(map[uint]bool)
 	for _, rule := range snapshot.Rules {
 		if rule.ExitID == nil {
-			continue
+			return snapshot, fmt.Errorf("enabled rule %d has no exit; assign one or disable the rule", rule.ID)
 		}
 		if checked[*rule.ExitID] {
 			continue
 		}
 		exit, exists := exitByID[*rule.ExitID]
-		if exists {
-			if exit.Runtime != "sing-box" && exit.Runtime != "gluetun" {
-				return snapshot, fmt.Errorf("rule %d uses legacy exit %q; edit it with a complete WireGuard configuration", rule.ID, exit.Name)
-			}
-			var err error
-			if exit.Runtime == "gluetun" {
-				err = provider.Validate(exit)
-			} else {
-				_, err = singbox.BuildExitConfig(exit)
-			}
-			if err != nil {
-				return snapshot, fmt.Errorf("rule %d uses invalid exit %q: %w", rule.ID, exit.Name, err)
-			}
-			checked[*rule.ExitID] = true
+		if !exists {
+			return snapshot, fmt.Errorf("enabled rule %d references a disabled or missing exit", rule.ID)
 		}
+		if exit.Runtime != "sing-box" && exit.Runtime != "gluetun" {
+			return snapshot, fmt.Errorf("rule %d uses legacy exit %q; edit it with a complete WireGuard configuration", rule.ID, exit.Name)
+		}
+		var err error
+		if exit.Runtime == "gluetun" {
+			err = provider.Validate(exit)
+		} else {
+			_, err = singbox.BuildExitConfig(exit)
+		}
+		if err != nil {
+			return snapshot, fmt.Errorf("rule %d uses invalid exit %q: %w", rule.ID, exit.Name, err)
+		}
+		checked[*rule.ExitID] = true
 	}
 	return snapshot, nil
 }
@@ -217,12 +218,23 @@ func (p *RoutePublisher) Apply() (string, error) {
 
 // ApplySubscription never takes manual rules or other subscriptions from the
 // working copy. Only add an exit if required by the incoming subscription.
-func (p *RoutePublisher) ApplySubscription(id uint) error {
+func (p *RoutePublisher) ApplySubscription(id uint) (err error) {
 	if id == 0 {
 		return errors.New("missing subscription ID")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	previous := p.published
+	defer func() {
+		if err == nil && previous == p.published {
+			return
+		}
+		status := "success"
+		if err != nil {
+			status = "failed"
+		}
+		p.WriteHistory(fmt.Sprintf("v%d", time.Now().UnixNano()), status, fmt.Sprintf("Subscription %d publication %s", id, status), "")
+	}()
 	var live routeSnapshot
 	data, err := os.ReadFile(p.path)
 	if err == nil {
@@ -317,6 +329,9 @@ func (p *RoutePublisher) commit(snapshot routeSnapshot, partial bool) (string, e
 		return "", err
 	}
 	if readErr == nil {
+		if err := p.archive(old); err != nil {
+			return "", err
+		}
 		if err := writePrivateFile(p.path+".bak", old); err != nil {
 			return "", err
 		}
@@ -336,9 +351,23 @@ func (p *RoutePublisher) commit(snapshot routeSnapshot, partial bool) (string, e
 }
 
 func (p *RoutePublisher) Rollback() error {
+	return p.RollbackRevision("")
+}
+
+func (p *RoutePublisher) RollbackRevision(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	data, err := os.ReadFile(p.path + ".bak")
+	path := p.path + ".bak"
+	if id != "" {
+		if !revisionID.MatchString(id) {
+			return ErrUnavailableRevision
+		}
+		path = filepath.Join(p.path+".history", id+".json")
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return ErrUnavailableRevision
+	}
 	if err != nil {
 		return err
 	}
@@ -346,8 +375,14 @@ func (p *RoutePublisher) Rollback() error {
 	if err != nil {
 		return err
 	}
+	if err := checkRevisionExits(table); err != nil {
+		return err
+	}
 	current, err := os.ReadFile(p.path)
 	if err != nil {
+		return err
+	}
+	if err := p.archive(current); err != nil {
 		return err
 	}
 	if err := writePrivateFile(p.path, data); err != nil {

@@ -25,7 +25,7 @@ type SubscriptionManager struct {
 	cancel    context.CancelFunc
 	mu        sync.Mutex
 	downloads chan struct{}
-	active    map[uint]bool
+	active    map[uint]chan struct{}
 	jobs      sync.WaitGroup
 	stopping  bool
 	client    *http.Client
@@ -38,7 +38,7 @@ func NewSubscriptionManager(configGen Publisher) *SubscriptionManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &SubscriptionManager{
 		ctx: ctx, cancel: cancel,
-		downloads: make(chan struct{}, 4), active: make(map[uint]bool),
+		downloads: make(chan struct{}, 4), active: make(map[uint]chan struct{}),
 		client:    &http.Client{Timeout: 30 * time.Second},
 		cron:      cron.New(),
 		entries:   make(map[uint]cron.EntryID),
@@ -136,16 +136,39 @@ func checkReplacement(existing, parsed int, body []byte, confirmation string) er
 }
 
 func (sm *SubscriptionManager) SyncConfirmed(subID uint, confirmation string) error {
-	sm.mu.Lock()
-	if sm.stopping || sm.active[subID] {
+	return sm.sync(subID, confirmation, false)
+}
+
+// SyncAfterEdit waits out a download made with old settings. Each attempt
+// reads the current subscription only after acquiring its per-ID slot.
+func (sm *SubscriptionManager) SyncAfterEdit(subID uint) error {
+	return sm.sync(subID, "", true)
+}
+
+func (sm *SubscriptionManager) sync(subID uint, confirmation string, wait bool) error {
+	for {
+		sm.mu.Lock()
+		done := sm.active[subID]
+		if sm.stopping || (done != nil && !wait) {
+			sm.mu.Unlock()
+			return errors.New("sync already running or shutting down")
+		}
+		if done == nil {
+			sm.active[subID] = make(chan struct{})
+			sm.jobs.Add(1)
+			sm.mu.Unlock()
+			break
+		}
 		sm.mu.Unlock()
-		return errors.New("sync already running or shutting down")
+		select {
+		case <-sm.ctx.Done():
+			return sm.ctx.Err()
+		case <-done:
+		}
 	}
-	sm.active[subID] = true
-	sm.jobs.Add(1)
-	sm.mu.Unlock()
 	defer func() {
 		sm.mu.Lock()
+		close(sm.active[subID])
 		delete(sm.active, subID)
 		sm.mu.Unlock()
 		sm.jobs.Done()

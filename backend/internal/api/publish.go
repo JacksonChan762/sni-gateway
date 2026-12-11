@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"errors"
 	"sni-gateway/internal/db"
 	"sni-gateway/internal/models"
 	"sni-gateway/internal/services"
@@ -53,13 +54,39 @@ func (h *PublishHandler) Apply(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "routes published"})
 }
 
+func (h *PublishHandler) Revisions(c *fiber.Ctx) error {
+	archive, ok := h.generator.(interface{ Revisions() ([]services.Revision, error) })
+	if !ok {
+		return c.JSON([]services.Revision{})
+	}
+	list, err := archive.Revisions()
+	if err != nil {
+		return err
+	}
+	return c.JSON(list)
+}
+
 func (h *PublishHandler) Rollback(c *fiber.Ctx) error {
-	if err := h.generator.Rollback(); err != nil {
+	id := c.Query("revision")
+	var err error
+	message := "rolled back to previous config"
+	if id == "" {
+		err = h.generator.Rollback()
+	} else if archive, ok := h.generator.(interface{ RollbackRevision(string) error }); ok {
+		err = archive.RollbackRevision(id)
+		message = "restored route revision " + id
+	} else {
+		err = services.ErrUnavailableRevision
+	}
+	if err != nil {
+		if errors.Is(err, services.ErrUnavailableRevision) {
+			return c.Status(409).JSON(fiber.Map{"code": "revision_unavailable", "error": err.Error()})
+		}
 		h.recordHistory("failed", "rollback failed: "+err.Error(), "")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	h.recordHistory("rollback", "rolled back to previous config", "")
-	return c.JSON(fiber.Map{"message": "rolled back to previous config"})
+	h.recordHistory("rollback", message, "")
+	return c.JSON(fiber.Map{"message": message})
 }
 
 func (h *PublishHandler) History(c *fiber.Ctx) error {
@@ -71,7 +98,7 @@ func (h *PublishHandler) History(c *fiber.Ctx) error {
 }
 
 func (h *PublishHandler) recordHistory(status, message, config string) {
-	version := fmt.Sprintf("v%d", time.Now().Unix())
+	version := fmt.Sprintf("v%d", time.Now().UnixNano())
 	h.generator.WriteHistory(version, status, message, config)
 }
 
