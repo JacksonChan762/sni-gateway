@@ -43,7 +43,10 @@ func TestDashboardAndRuleSearchPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("CREATE TEMP TABLE exits(id bigint PRIMARY KEY, name text, enabled boolean, status text, config_json jsonb)")
+	exec(`CREATE TEMP TABLE exits(
+		id bigint PRIMARY KEY, name text, enabled boolean, status text, config_json jsonb,
+		runtime text, protocol text, provider text, country text, city text, public_ip text,
+		endpoint_ip text, created_at timestamptz, updated_at timestamptz)`)
 	exec("CREATE TEMP TABLE subscriptions(enabled boolean)")
 	exec("CREATE TEMP TABLE rules(id bigint PRIMARY KEY, pattern text, exit_id bigint, priority int, source text, enabled boolean, folder_id bigint)")
 	exec("CREATE TEMP TABLE publish_histories(id bigint PRIMARY KEY, created_at timestamptz, version text, status text, message text, config text)")
@@ -77,7 +80,7 @@ func TestDashboardAndRuleSearchPostgres(t *testing.T) {
 	if snapshot.LastPublish.ID != 0 || snapshot.ExitCount != 0 {
 		t.Fatalf("unexpected empty state: %+v", snapshot)
 	}
-	exec(`INSERT INTO exits VALUES (1,'Tokyo',true,'running','{"key":"private-fixture"}'),(2,'Osaka',false,'running',NULL)`)
+	exec(`INSERT INTO exits(id,name,enabled,status,config_json) VALUES (1,'Tokyo',true,'running','{"key":"private-fixture"}'),(2,'Osaka',false,'running',NULL)`)
 	exec("INSERT INTO subscriptions VALUES (true),(true),(false)")
 	exec(`INSERT INTO rules VALUES (1,'alpha.test',1,10,'manual',true,1),(2,'beta.test',2,10,'manual',false,NULL),
 		(3,'alpha.test',1,10,'subscription',true,NULL),(4,'tokyo.test',NULL,20,'manual',false,NULL)`)
