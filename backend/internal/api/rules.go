@@ -59,22 +59,28 @@ func (h *RuleHandler) List(c *fiber.Ctx) error {
 			q = q.Where("(pattern ILIKE ? OR exit_id = ANY(ARRAY(?)))", term, exitIDs)
 		}
 		if cursor != "" {
-			if c.Query("page") != "" {return c.Status(400).JSON(fiber.Map{"error":"use cursor or page, not both"})}
-			if cursor != "start" {
-				key,value,found := strings.Cut(cursor,":")
-				priority,pErr := strconv.Atoi(key)
-				id,iErr := strconv.ParseUint(value,10,63)
-				if !found || pErr != nil || iErr != nil || id == 0 {return c.Status(400).JSON(fiber.Map{"error":"invalid cursor"})}
-				q = q.Where("(priority < ? OR (priority = ? AND id > ?))",priority,priority,id)
+			if c.Query("page") != "" {
+				return c.Status(400).JSON(fiber.Map{"error": "use cursor or page, not both"})
 			}
-			if err := q.Order("priority DESC, id ASC").Limit(limit+1).Find(&rules).Error; err!=nil{return err}
+			if cursor != "start" {
+				key, value, found := strings.Cut(cursor, ":")
+				priority, pErr := strconv.Atoi(key)
+				id, iErr := strconv.ParseUint(value, 10, 63)
+				if !found || pErr != nil || iErr != nil || id == 0 {
+					return c.Status(400).JSON(fiber.Map{"error": "invalid cursor"})
+				}
+				q = q.Where("(priority < ? OR (priority = ? AND id > ?))", priority, priority, id)
+			}
+			if err := q.Order("priority DESC, id ASC").Limit(limit + 1).Find(&rules).Error; err != nil {
+				return err
+			}
 			next := ""
-			if len(rules)>limit {
+			if len(rules) > limit {
 				rules = rules[:limit]
 				last := rules[limit-1]
-				next = strconv.Itoa(last.Priority)+":"+strconv.FormatUint(uint64(last.ID),10)
+				next = strconv.Itoa(last.Priority) + ":" + strconv.FormatUint(uint64(last.ID), 10)
 			}
-			return c.JSON(fiber.Map{"rules":rules,"next_cursor":next,"limit":limit})
+			return c.JSON(fiber.Map{"rules": rules, "next_cursor": next, "limit": limit})
 		}
 		var total int64
 		if err := q.Model(&models.Rule{}).Count(&total).Error; err != nil {

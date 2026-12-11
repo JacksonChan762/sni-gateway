@@ -26,22 +26,32 @@ func (h *RuleHandler) Test(c *fiber.Ctx) error {
 	}
 	var table *services.RoutingTable
 	var err error
-	if drafts, ok := h.publisher.(interface { DraftTable() (*services.RoutingTable,error) }); ok {
-		table,err = drafts.DraftTable()
+	if drafts, ok := h.publisher.(interface {
+		DraftTable() (*services.RoutingTable, error)
+	}); ok {
+		table, err = drafts.DraftTable()
 	} else {
 		var rules []models.Rule
 		var exits []models.Exit
-		if err := db.DB.Where("enabled = true").Find(&rules).Error; err != nil {return err}
-		if err := db.DB.Select("id","name","enabled").Where("enabled = true").Find(&exits).Error; err != nil {return err}
-		table,err = services.NewRoutingTable(rules,exits)
+		if err := db.DB.Where("enabled = true").Find(&rules).Error; err != nil {
+			return err
+		}
+		if err := db.DB.Select("id", "name", "enabled").Where("enabled = true").Find(&exits).Error; err != nil {
+			return err
+		}
+		table, err = services.NewRoutingTable(rules, exits)
 	}
-	if err != nil {return err}
+	if err != nil {
+		return err
+	}
 	rule := table.Match(host)
 	if rule == nil {
 		return c.JSON(fiber.Map{"matched": false, "host": host})
 	}
 	var selected models.Exit
-	if err := db.DB.Select("id","name","status").First(&selected,*rule.ExitID).Error; err != nil {return err}
+	if err := db.DB.Select("id", "name", "status").First(&selected, *rule.ExitID).Error; err != nil {
+		return err
+	}
 	return c.JSON(fiber.Map{"matched": true, "host": host,
 		"rule": fiber.Map{"id": rule.ID, "pattern": rule.Pattern, "type": rule.Type, "priority": rule.Priority},
 		"exit": fiber.Map{"id": selected.ID, "name": selected.Name, "status": selected.Status},

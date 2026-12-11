@@ -2,4 +2,4 @@
 
 package api
 
-func processCPU()(float64,bool){return 0,false}
+func processCPU() (float64, bool) { return 0, false }

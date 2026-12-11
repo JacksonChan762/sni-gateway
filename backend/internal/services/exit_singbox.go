@@ -42,7 +42,7 @@ func (em *ExitManager) createAndStartSingBox(exit *models.Exit) error {
 	if exit.Provider != "custom" {
 		ip, err = probeProviderPublicIP(ctx, exit.Name)
 	} else {
-		ip, err = probeSingBoxPublicIPContext(ctx,exit.Name)
+		ip, err = probeSingBoxPublicIPContext(ctx, exit.Name)
 	}
 	if err != nil {
 		exit.Status, exit.PublicIP = "unhealthy", ""
@@ -266,7 +266,7 @@ func (em *ExitManager) getSingBoxStatus(exit *models.Exit) (string, string, erro
 	ip := ""
 	switch status {
 	case "running":
-		ip, err = probeSingBoxPublicIPContext(ctx,exit.Name)
+		ip, err = probeSingBoxPublicIPContext(ctx, exit.Name)
 		if err != nil {
 			status = "unhealthy"
 		}
@@ -284,15 +284,15 @@ func probeSingBoxPublicIP(name string) (string, error) {
 }
 
 func probeSingBoxPublicIPContext(ctx context.Context, name string) (string, error) {
-	return probeViaExit(ctx,name,"api.ipify.org")
+	return probeViaExit(ctx, name, "api.ipify.org")
 }
 
-func probeViaExit(ctx context.Context,name,host string) (string,error){
+func probeViaExit(ctx context.Context, name, host string) (string, error) {
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return gateway.DialSOCKSContext(ctx, "singbox-"+name+":1080", host, 443)
 	}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Timeout: 10 * time.Second, Transport: transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/", nil)
 	if err != nil {
 		return "", err

@@ -2,9 +2,9 @@ name: Backend checks
 on:
   push:
     branches: [main]
-    paths: ['backend/**', '.github/workflows/quality.yml']
+    paths: ['docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
   pull_request:
-    paths: ['backend/**', '.github/workflows/quality.yml']
+    paths: ['docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
 permissions:
   contents: read
 jobs:
@@ -75,6 +75,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Validate Compose defaults and opt-in settings
+        run: |
+          docker compose config --quiet
+          EXIT_HEALTH_INTERVAL=60s EXIT_FAILOVER=west=east docker compose config --quiet
       - name: Build the local gateway image
         run: docker build --pull -f backend/Dockerfile -t sni-gateway:check .
       - name: Scan runtime dependencies

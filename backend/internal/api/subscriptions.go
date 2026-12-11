@@ -185,10 +185,16 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 	}
 
 	if err := db.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&sub,sub.ID).Error; err != nil {return err}
-		if err := tx.Where("source = 'subscription' AND sub_id = ?",sub.ID).Delete(&models.Rule{}).Error;err!=nil{return err}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sub, sub.ID).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&sub).Error
-	});err!=nil{return err}
+	}); err != nil {
+		return err
+	}
 	h.manager.Unschedule(sub.ID)
 	h.generator.InvalidatePending()
 	if h.generator != nil {
@@ -201,11 +207,13 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 
 func (h *SubscriptionHandler) Sync(c *fiber.Ctx) error {
 	id, _ := strconv.Atoi(c.Params("id"))
-	if id <= 0 {return c.Status(400).JSON(fiber.Map{"error":"invalid subscription ID"})}
-	if err := h.manager.SyncConfirmed(uint(id),c.Get("X-Confirm-Subscription-SHA256")); err != nil {
+	if id <= 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid subscription ID"})
+	}
+	if err := h.manager.SyncConfirmed(uint(id), c.Get("X-Confirm-Subscription-SHA256")); err != nil {
 		var review *services.SyncReview
-		if errors.As(err,&review){
-			return c.Status(409).JSON(fiber.Map{"error":err.Error(),"sha256":review.Digest,"before":review.Before,"after":review.After})
+		if errors.As(err, &review) {
+			return c.Status(409).JSON(fiber.Map{"error": err.Error(), "sha256": review.Digest, "before": review.Before, "after": review.After})
 		}
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}

@@ -16,8 +16,8 @@ import (
 )
 
 type ExitManager struct {
-	root context.Context
-	refresh sync.WaitGroup
+	root        context.Context
+	refresh     sync.WaitGroup
 	operationMu sync.RWMutex
 	exitMu      sync.Mutex
 	exitLocks   map[uint]*sync.Mutex
@@ -25,19 +25,21 @@ type ExitManager struct {
 }
 
 func NewExitManager(dockerClient *docker.Client) *ExitManager {
-	return NewExitManagerContext(context.Background(),dockerClient)
+	return NewExitManagerContext(context.Background(), dockerClient)
 }
 
-func NewExitManagerContext(ctx context.Context,dockerClient *docker.Client) *ExitManager {
-	return &ExitManager{root:ctx,docker: dockerClient, exitLocks: make(map[uint]*sync.Mutex)}
+func NewExitManagerContext(ctx context.Context, dockerClient *docker.Client) *ExitManager {
+	return &ExitManager{root: ctx, docker: dockerClient, exitLocks: make(map[uint]*sync.Mutex)}
 }
 
 func (em *ExitManager) operationContext() context.Context {
-	if em.root!=nil{return em.root}
+	if em.root != nil {
+		return em.root
+	}
 	return context.Background()
 }
 
-func (em *ExitManager) Wait(){em.refresh.Wait()}
+func (em *ExitManager) Wait() { em.refresh.Wait() }
 
 // lockExit allows independent exits to run concurrently while StopAll stays exclusive.
 func (em *ExitManager) lockExit(id uint) func() {
@@ -224,8 +226,8 @@ func (em *ExitManager) createAndStart(exit *models.Exit) error {
 	em.updateStatus(exit, "running")
 	em.logEvent(exit.ID, "create", "success", "containers created")
 
-	id,name:=exit.ID,exit.Name
-	em.refresh.Go(func(){em.refreshPublicIP(id,name)})
+	id, name := exit.ID, exit.Name
+	em.refresh.Go(func() { em.refreshPublicIP(id, name) })
 
 	return nil
 }
@@ -416,7 +418,9 @@ func (em *ExitManager) RestartEnabledExits() error {
 
 	failures := make([]string, 0)
 	for i := range exits {
-		if err:=em.operationContext().Err();err!=nil{return err}
+		if err := em.operationContext().Err(); err != nil {
+			return err
+		}
 		exit := exits[i]
 		unlock := em.lockExitOnly(exit.ID)
 		var current models.Exit

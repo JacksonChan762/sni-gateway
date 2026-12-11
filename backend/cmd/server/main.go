@@ -49,9 +49,13 @@ func main() {
 		log.Fatalf("Invalid WIREGUARD_DDNS_CHECK_INTERVAL: %q", cfg.WireguardDDNSCheckInterval)
 	}
 
-	options,err:=services.LoadMonitorOptions()
-	if err!=nil{log.Fatal(err)}
-	if _,err:=db.LoadPoolConfig();err!=nil{log.Fatal(err)}
+	options, err := services.LoadMonitorOptions()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := db.LoadPoolConfig(); err != nil {
+		log.Fatal(err)
+	}
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	// Wait for Postgres
@@ -60,7 +64,11 @@ func main() {
 			break
 		} else {
 			log.Printf("Waiting for database... (%d/30): %v", i+1, err)
-			select{case <-ctx.Done():return;case <-time.After(2*time.Second):}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 		if i == 29 {
 			log.Fatal("Could not connect to database after 30 attempts")
@@ -74,7 +82,7 @@ func main() {
 		log.Printf("Container management features will be disabled.")
 	}
 
-	exitMgr := services.NewExitManagerContext(ctx,dockerClient)
+	exitMgr := services.NewExitManagerContext(ctx, dockerClient)
 
 	cfgGen, err := services.NewRoutePublisher(cfg.RouteSnapshotPath)
 	if err != nil {
@@ -86,7 +94,6 @@ func main() {
 	subMgr.Start()
 	// Both schedulers are drained before closing the database.
 	restartScheduler.Start()
-	
 
 	addr := net.JoinHostPort(cfg.AdminBind, cfg.Port)
 	log.Printf("SNI Gateway backend starting on %s", addr)
@@ -98,11 +105,11 @@ func main() {
 			log.Printf("Rule search indexes unavailable, continuing with standard search: %v", err)
 		}
 	}()
-	catalog.StartUpdater(ctx, cfg.ProviderCatalogPath, updateInterval)
-	geo, policy := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
-	monitor:=services.NewExitMonitor(options,exitMgr,cfgGen.PublishedExit)
+	catalogDone := catalog.StartUpdater(ctx, cfg.ProviderCatalogPath, updateInterval)
+	geo, policy, geoDone := initAccessControl(ctx, cfg, cfgGen.HasPublishedRoutes())
+	monitor := services.NewExitMonitor(options, exitMgr, cfgGen.PublishedExit)
 	ingress := &gateway.Server{
-		Backup:monitor.Backup,
+		Backup: monitor.Backup,
 		Router: cfgGen, Access: policy, HTTPAddr: ":80", TLSAddr: ":443",
 		IdleTimeout: idleTimeout, MaxConnections: tlsMaxConnections,
 	}
@@ -118,19 +125,19 @@ func main() {
 	accessAPI := api.NewAccessHandler(policy, geo, ingress)
 	server := api.NewServer(cfg, exitMgr, subMgr, cfgGen, ingress, accessAPI)
 	server.SetMonitor(monitor)
-	monitorDone,retentionDone:=make(chan struct{}),make(chan struct{})
-	go func(){defer close(monitorDone);monitor.Run(ctx)}()
-	go func(){defer close(retentionDone);db.RunRetention(ctx,options.RetentionDays)}()
+	monitorDone, retentionDone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(monitorDone); monitor.Run(ctx) }()
+	go func() { defer close(retentionDone); db.RunRetention(ctx, options.RetentionDays) }()
 	listenErr := make(chan error, 1)
 	go func() { listenErr <- server.Listen(addr) }()
+	var apiErr error
 	select {
 	case err := <-listenErr:
+		apiErr = err
 		stopSignals()
-		if err != nil {
-			log.Printf("Server stopped: %v", err)
-		}
 	case <-ctx.Done():
 		log.Println("Shutting down API and background schedulers")
+		subMgr.Cancel()
 		if err := server.Shutdown(); err != nil {
 			log.Printf("HTTP shutdown: %v", err)
 		}
@@ -143,12 +150,17 @@ func main() {
 	<-retentionDone
 	<-ddnsDone
 	<-indexDone
+	<-catalogDone
+	<-geoDone
 	if sqlDB, err := db.DB.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
+	if apiErr != nil {
+		log.Fatal(apiErr)
+	}
 }
 
-func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*accesscontrol.GeoIP, *accesscontrol.Manager) {
+func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*accesscontrol.GeoIP, *accesscontrol.Manager, <-chan struct{}) {
 	reload, err := time.ParseDuration(cfg.GeoIPReloadInterval)
 	if err != nil || reload <= 0 {
 		log.Fatal("GEOIP_RELOAD_INTERVAL must be a positive duration")
@@ -165,7 +177,8 @@ func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*a
 	if err := geo.Reload(); err != nil {
 		log.Printf("Load country database: %v", err)
 	}
-	go geo.Run(ctx, reload)
+	geoDone := make(chan struct{})
+	go func() { defer close(geoDone); geo.Run(ctx, reload) }()
 
 	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -180,5 +193,5 @@ func initAccessControl(ctx context.Context, cfg *config.Config, legacy bool) (*a
 		log.Print("Warning: source access control is disabled for public forwarding")
 	}
 
-	return geo, policy
+	return geo, policy, geoDone
 }

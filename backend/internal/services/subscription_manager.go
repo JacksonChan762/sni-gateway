@@ -25,9 +25,9 @@ type SubscriptionManager struct {
 	cancel    context.CancelFunc
 	mu        sync.Mutex
 	downloads chan struct{}
-	active map[uint]bool
-	jobs sync.WaitGroup
-	stopping bool
+	active    map[uint]bool
+	jobs      sync.WaitGroup
+	stopping  bool
 	client    *http.Client
 	cron      *cron.Cron
 	entries   map[uint]cron.EntryID
@@ -38,7 +38,7 @@ func NewSubscriptionManager(configGen Publisher) *SubscriptionManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &SubscriptionManager{
 		ctx: ctx, cancel: cancel,
-		downloads: make(chan struct{},4), active: make(map[uint]bool),
+		downloads: make(chan struct{}, 4), active: make(map[uint]bool),
 		client:    &http.Client{Timeout: 30 * time.Second},
 		cron:      cron.New(),
 		entries:   make(map[uint]cron.EntryID),
@@ -51,11 +51,15 @@ func (sm *SubscriptionManager) Start() {
 	sm.loadExistingSubscriptions()
 }
 
-func (sm *SubscriptionManager) Stop() {
+func (sm *SubscriptionManager) Cancel() {
 	sm.mu.Lock()
 	sm.stopping = true
 	sm.cancel()
 	sm.mu.Unlock()
+	}
+
+func (sm *SubscriptionManager) Stop() {
+	sm.Cancel()
 	<-sm.cron.Stop().Done()
 	sm.jobs.Wait()
 	sm.client.CloseIdleConnections()
@@ -104,25 +108,29 @@ func (sm *SubscriptionManager) Unschedule(subID uint) {
 }
 
 func (sm *SubscriptionManager) SyncSubscription(subID uint) error {
-	return sm.SyncConfirmed(subID,"")
+	return sm.SyncConfirmed(subID, "")
 }
 
 // Confirm only the exact downloaded replacement reviewed by the operator.
 // Empty or malformed feeds can never erase rules, even with confirmation.
 type SyncReview struct {
-	Digest string
+	Digest        string
 	Before, After int
 }
 
 func (r *SyncReview) Error() string {
-	return fmt.Sprintf("subscription would shrink from %d to %d rules; confirm the downloaded list before replacing",r.Before,r.After)
+	return fmt.Sprintf("subscription would shrink from %d to %d rules; confirm the downloaded list before replacing", r.Before, r.After)
 }
 
 func checkReplacement(existing, parsed int, body []byte, confirmation string) error {
-	if parsed == 0 {return errors.New("no valid rules in subscription; previous rules retained")}
+	if parsed == 0 {
+		return errors.New("no valid rules in subscription; previous rules retained")
+	}
 	if parsed*2 < existing {
-		digest := fmt.Sprintf("%x",sha256.Sum256(body))
-		if digest != confirmation {return &SyncReview{digest,existing,parsed}}
+		digest := fmt.Sprintf("%x", sha256.Sum256(body))
+		if digest != confirmation {
+			return &SyncReview{digest, existing, parsed}
+		}
 	}
 	return nil
 }
@@ -136,15 +144,15 @@ func (sm *SubscriptionManager) SyncConfirmed(subID uint, confirmation string) er
 	sm.active[subID] = true
 	sm.jobs.Add(1)
 	sm.mu.Unlock()
-	defer func(){
+	defer func() {
 		sm.mu.Lock()
-		delete(sm.active,subID)
+		delete(sm.active, subID)
 		sm.mu.Unlock()
 		sm.jobs.Done()
 	}()
 	select {
 	case sm.downloads <- struct{}{}:
-		defer func(){ <-sm.downloads }()
+		defer func() { <-sm.downloads }()
 	case <-sm.ctx.Done():
 		return sm.ctx.Err()
 	}
@@ -180,7 +188,9 @@ func (sm *SubscriptionManager) SyncConfirmed(subID uint, confirmation string) er
 			Where("source = 'subscription' AND sub_id = ?", sub.ID).Order("id ASC").Find(&existing).Error; err != nil {
 			return err
 		}
-		if err := checkReplacement(len(existing),len(parsed),body,confirmation); err != nil {return err}
+		if err := checkReplacement(len(existing), len(parsed), body, confirmation); err != nil {
+			return err
+		}
 		plan := planSubscriptionSync(existing, parsed, sub.ID, sub.ExitID)
 		changed = len(plan.insert) > 0 || len(plan.remove) > 0 || len(plan.update) > 0
 		for start := 0; start < len(plan.remove); start += 500 {
@@ -225,8 +235,10 @@ func (sm *SubscriptionManager) SyncConfirmed(subID uint, confirmation string) er
 }
 
 func PublishSubscription(p Publisher, id uint) error {
-	isolated,ok := p.(interface{ApplySubscription(uint) error})
-	if !ok {return errors.New("subscription changes saved; manual publication required")}
+	isolated, ok := p.(interface{ ApplySubscription(uint) error })
+	if !ok {
+		return errors.New("subscription changes saved; manual publication required")
+	}
 	return isolated.ApplySubscription(id)
 }
 
@@ -276,7 +288,7 @@ func (sm *SubscriptionManager) updateSyncStatus(sub *models.Subscription, status
 	sub.LastSyncStatus = status
 	sub.LastError = errMsg
 	// Update only sync metadata, preserving concurrent edits and deleted rows.
-	if err := db.DB.WithContext(sm.ctx).Model(&models.Subscription{}).Where("id = ? AND updated_at = ?", sub.ID,sub.UpdatedAt).Updates(map[string]interface{}{
+	if err := db.DB.WithContext(sm.ctx).Model(&models.Subscription{}).Where("id = ? AND updated_at = ?", sub.ID, sub.UpdatedAt).Updates(map[string]interface{}{
 		"last_sync_at": now, "last_sync_status": status, "last_error": errMsg,
 	}).Error; err != nil {
 		log.Printf("Failed to update subscription %d sync status: %v", sub.ID, err)
@@ -296,8 +308,12 @@ func fetchSubscriptionContext(ctx context.Context, client *http.Client, url stri
 	}
 	resp, err := client.Do(request)
 	if err != nil {
-		if ctx.Err()!=nil{return nil,ctx.Err()}
-		if errors.Is(err,context.DeadlineExceeded){return nil,context.DeadlineExceeded}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, context.DeadlineExceeded
+		}
 		return nil, errors.New("subscription download failed")
 	}
 	defer resp.Body.Close()

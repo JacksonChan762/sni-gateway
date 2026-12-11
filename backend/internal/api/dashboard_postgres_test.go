@@ -91,12 +91,19 @@ func TestDashboardAndRuleSearchPostgres(t *testing.T) {
 		snapshot.SubCount != 2 || snapshot.LastPublish.ID != 2 || snapshot.LastPublish.Version != "new" {
 		t.Fatalf("incorrect counts or latest publish: %+v", snapshot)
 	}
-	var chunk struct {Rules []models.Rule; Next string `json:"next_cursor"`}
-	get("/rules?cursor=start&limit=2",200,&chunk)
-	if len(chunk.Rules)!=2 || chunk.Rules[0].ID!=4 || chunk.Next!="10:1" {t.Fatalf("first cursor page %+v",chunk)}
-	get("/rules?cursor="+chunk.Next+"&limit=2",200,&chunk)
-	if len(chunk.Rules)!=1 || chunk.Rules[0].ID!=2 || chunk.Next!="" {t.Fatalf("last cursor page %+v",chunk)}
-	get("/rules?cursor=bad",400,&map[string]any{})
+	var chunk struct {
+		Rules []models.Rule
+		Next  string `json:"next_cursor"`
+	}
+	get("/rules?cursor=start&limit=2", 200, &chunk)
+	if len(chunk.Rules) != 2 || chunk.Rules[0].ID != 4 || chunk.Next != "10:1" {
+		t.Fatalf("first cursor page %+v", chunk)
+	}
+	get("/rules?cursor="+chunk.Next+"&limit=2", 200, &chunk)
+	if len(chunk.Rules) != 1 || chunk.Rules[0].ID != 2 || chunk.Next != "" {
+		t.Fatalf("last cursor page %+v", chunk)
+	}
+	get("/rules?cursor=bad", 400, &map[string]any{})
 	for query, want := range map[string]int{"TOKYO": 2, "tokyo&folder_id=1": 1, "beta": 1, "%25": 0, "_": 0, "absent": 0} {
 		var page struct {
 			Total int

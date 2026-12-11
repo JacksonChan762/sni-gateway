@@ -80,7 +80,7 @@ func (s *Server) registerRoutes() {
 
 	// Stats
 	api.Get("/stats", s.dashboardStats)
-	api.Get("/metrics",s.metrics)
+	api.Get("/metrics", s.metrics)
 	if s.access != nil {
 		s.access.register(api)
 	}
