@@ -5,7 +5,7 @@ on:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
   push:
-    branches: ['feature/gateway-console-redesign']
+    branches: [main]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
@@ -26,9 +26,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - name: Report runtime dependency advisories
-        continue-on-error: true
-        run: npm audit --omit=dev
+      - name: Check all frontend dependencies
+        run: |
+          npm audit --audit-level=low
+          npm audit --omit=dev --audit-level=low
       - run: npm run test:licenses
       - run: npm run build
       - name: Check desktop and mobile flows with fixture data
