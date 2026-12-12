@@ -29,6 +29,36 @@ post() {
 get() {
   docker exec "$gateway" wget -qO- --header="Authorization: Bearer $token" "http://127.0.0.1:8080/api/$1"
 }
+check_console() {
+  # Request the actual Vite build through the same HTTP server used by the browser.
+  local base=http://127.0.0.1:8080 html js css path mime headers expected received
+  html=$(docker exec "$gateway" wget -qO- "$base/")
+  js=$(grep -oE '/assets/[^"]+\.js"' <<<"$html" | head -1 | tr -d '"')
+  css=$(grep -oE '/assets/[^"]+\.css"' <<<"$html" | head -1 | tr -d '"')
+  for path in "$js" "$css" /favicon.svg /THIRD_PARTY_NOTICES.txt; do
+    case "$path" in
+      *.js) mime='(text|application)/javascript' ;;
+      *.css) mime='text/css' ;;
+      *.svg) mime='image/svg\+xml' ;;
+      *.txt) mime='text/plain' ;;
+      *) return 1 ;;
+    esac
+    headers=$(docker exec "$gateway" wget -S -O /dev/null "$base$path" 2>&1)
+    if ! grep -Eiq "Content-Type: $mime" <<<"$headers"; then
+      echo "Incorrect MIME type for $path: $headers" >&2
+      return 1
+    fi
+    expected=$(docker exec "$gateway" cat "/app/public$path" | sha256sum)
+    received=$(docker exec "$gateway" wget -qO- "$base$path" | sha256sum)
+    [[ "$received" == "$expected" ]]
+    echo "Verified HTTP content and MIME for $path"
+  done
+  [[ "$(docker exec "$gateway" wget -qO- "$base/rules")" == "$html" ]]
+  if docker exec "$gateway" wget -qO /dev/null "$base/assets/expired.js"; then
+    echo "Missing asset returned success" >&2
+    return 1
+  fi
+}
 db=gateway_test
 for pass in clean baseline upgrade restore; do
   image=sni-gateway:check
@@ -73,6 +103,7 @@ for pass in clean baseline upgrade restore; do
   get rules | jq -e 'any(.[]; .pattern=="keep.example" and .enabled==false)' >/dev/null
   docker exec "$gateway" test -s /var/lib/sni-gateway/routes.json
   if [[ "$pass" != baseline ]]; then
+    check_console
     [[ "$(psql_test "SELECT count(*) FROM pg_index i JOIN pg_class c ON i.indexrelid=c.oid WHERE i.indisvalid AND c.relname IN ('idx_rules_exit_id','idx_rules_cursor','idx_rules_source_cursor','idx_rules_subscription','idx_rules_pattern_trgm')")" == 5 ]]
     get publish/status | jq -e '.pending==false' >/dev/null
     if [[ "$pass" == upgrade ]]; then

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,52 @@ func TestLivenessAndReadinessBeforeIngressStarts(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != want {
 			t.Fatalf("%s: %d", path, response.StatusCode)
+		}
+	}
+}
+
+func TestConsoleHTTPResponses(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("public/assets", 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"index.html":              "<!doctype html><div id=root></div>",
+		"assets/index-AbC.js":     "export default 42",
+		"assets/index-D4f.css":    "body{margin:0}",
+		"favicon.svg":             "<svg/>",
+		"THIRD_PARTY_NOTICES.txt": "licenses",
+	} {
+		if err := os.WriteFile("public/"+name, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := NewServer(&config.Config{}, nil, nil, nil, &gateway.Server{}, nil)
+	for _, tc := range []struct {
+		url, mime, prefix string
+		status            int
+	}{
+		{"/", "text/html", "<!doctype html>", 200},
+		{"/assets/index-AbC.js", "javascript", "export default", 200},
+		{"/assets/index-AbC.js?v=2", "javascript", "export default", 200},
+		{"/assets/index-D4f.css", "text/css", "body{", 200},
+		{"/favicon.svg", "image/svg+xml", "<svg", 200},
+		{"/THIRD_PARTY_NOTICES.txt", "text/plain", "licenses", 200},
+		{"/assets/expired.js", "", "", 404},
+		{"/assets/missing", "", "", 404},
+		{"/missing.css", "", "", 404},
+		{"/rules", "text/html", "<!doctype html>", 200},
+		{"/access-control", "text/html", "<!doctype html>", 200},
+	} {
+		resp, err := server.app.Test(httptest.NewRequest(http.MethodGet, tc.url, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		mime := resp.Header.Get("Content-Type")
+		if err != nil || resp.StatusCode != tc.status || !strings.Contains(mime, tc.mime) || !strings.HasPrefix(string(body), tc.prefix) {
+			t.Errorf("%s: got %d %q %.48q, read error %v", tc.url, resp.StatusCode, mime, body, err)
 		}
 	}
 }
