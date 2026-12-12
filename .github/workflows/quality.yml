@@ -80,10 +80,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Test installer, update and shutdown scripts with stubs
-        run: python3 -m unittest discover -s scripts/tests -v
+        run: |
+          bash -n sni-gateway.sh
+          python3 -m unittest discover -s scripts/tests -v
       - name: Validate Compose defaults and opt-in settings
         run: |
           docker compose config --quiet
+          ./sni-gateway.sh status
+          test "$(docker compose config --images backend)" = "ghcr.io/jacksonchan762/sni-gateway:v2.0.0"
+          SNI_GATEWAY_IMAGE=example.invalid/custom:test ./sni-gateway.sh status | grep -F example.invalid/custom:test
           EXIT_HEALTH_INTERVAL=60s EXIT_FAILOVER=west=east docker compose config --quiet
       - name: Build the local gateway image
         run: docker build --pull -f backend/Dockerfile -t sni-gateway:check .

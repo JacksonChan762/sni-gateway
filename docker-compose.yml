@@ -18,7 +18,7 @@ services:
 
   backend:
     stop_grace_period: 30s
-    image: "${SNI_GATEWAY_IMAGE:-ghcr.io/jacksonchan762/sni-gateway:v1.2.0}"
+    image: "${SNI_GATEWAY_IMAGE:-ghcr.io/jacksonchan762/sni-gateway:v2.0.0}"
     restart: unless-stopped
     depends_on:
       postgres:
