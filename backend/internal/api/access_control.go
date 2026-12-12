@@ -39,9 +39,9 @@ func (h *AccessHandler) register(router fiber.Router) {
 
 type accessStatus struct {
 	accesscontrol.State
-	Mode    string                       `json:"mode"`
-	Counts  gateway.AccessStats          `json:"counts"`
-	GeoIP   accesscontrol.GeoStatus      `json:"geoip"`
+	Mode   string                  `json:"mode"`
+	Counts gateway.AccessStats     `json:"counts"`
+	GeoIP  accesscontrol.GeoStatus `json:"geoip"`
 }
 
 func (h *AccessHandler) status(c *fiber.Ctx) error {

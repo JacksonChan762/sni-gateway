@@ -1,0 +1,109 @@
+name: Backend checks
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/**', 'sni-gateway.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
+  pull_request:
+    paths: ['scripts/**', 'sni-gateway.sh', 'docker-compose.yml', 'backend/**', '.github/workflows/quality.yml']
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: gateway_test
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      SNI_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/gateway_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache-dependency-path: backend/go.sum
+      - name: Verify backend dependencies and run tests
+        working-directory: backend
+        run: |
+          go mod verify
+          go mod tidy -diff
+          go test -count=1 -v ./...
+          go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/gateway-arm64" ./cmd/server
+          go test -race -count=1 ./...
+      - name: Check Go formatting
+        if: always()
+        working-directory: backend
+        run: |
+          files=$(gofmt -l cmd internal)
+          if [[ -n "$files" ]]; then
+            echo "$files"
+            gofmt -d cmd internal
+            exit 1
+          fi
+      - name: Check dependency advisories
+        if: always()
+        working-directory: backend
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          (cd cmd/server && govulncheck -scan=module)
+          govulncheck ./...
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: stable
+          cache-dependency-path: backend/go.sum
+      - name: Exercise local relay and routing scale
+        working-directory: backend
+        run: |
+          ulimit -n 65536
+          SNI_LOAD_TEST=1 go test -count=1 -v -timeout=5m -run '^TestLoopbackRelayLoad$' ./internal/gateway
+          go test -run '^$' -bench '^BenchmarkPublishedLookup$' -benchmem -benchtime=500ms ./internal/services
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test installer, update and shutdown scripts with stubs
+        run: python3 -m unittest discover -s scripts/tests -v
+      - name: Validate Compose defaults and opt-in settings
+        run: |
+          docker compose config --quiet
+          EXIT_HEALTH_INTERVAL=60s EXIT_FAILOVER=west=east docker compose config --quiet
+      - name: Build the local gateway image
+        run: docker build --pull -f backend/Dockerfile -t sni-gateway:check .
+      - name: Check out the pre-v2 migration fixture
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 5f533b2665479494fa0eb1bb7997c00bf72b1b00
+          path: baseline
+      - name: Build the pinned pre-v2 image for the isolated migration test
+        run: docker build -f baseline/backend/Dockerfile -t sni-gateway:baseline baseline
+      - name: Test clean install, upgrade, database and route restore, and graceful shutdown
+        run: bash scripts/test-backend-image.sh
+      - name: Scan runtime dependencies
+        if: always()
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78
+        with:
+          image-ref: sni-gateway:check
+          version: v0.77.0
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          cache: false

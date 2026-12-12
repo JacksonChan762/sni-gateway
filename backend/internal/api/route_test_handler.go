@@ -24,15 +24,23 @@ func (h *RuleHandler) Test(c *fiber.Ctx) error {
 	if !services.ValidDomain(host) {
 		return c.Status(400).JSON(fiber.Map{"error": "enter a domain name, optionally followed by a port"})
 	}
-	var rules []models.Rule
-	var exits []models.Exit
-	if err := db.DB.Where("enabled = true").Find(&rules).Error; err != nil {
-		return err
+	var table *services.RoutingTable
+	var err error
+	if drafts, ok := h.publisher.(interface {
+		DraftTable() (*services.RoutingTable, error)
+	}); ok {
+		table, err = drafts.DraftTable()
+	} else {
+		var rules []models.Rule
+		var exits []models.Exit
+		if err := db.DB.Where("enabled = true").Find(&rules).Error; err != nil {
+			return err
+		}
+		if err := db.DB.Select("id", "name", "enabled").Where("enabled = true").Find(&exits).Error; err != nil {
+			return err
+		}
+		table, err = services.NewRoutingTable(rules, exits)
 	}
-	if err := db.DB.Where("enabled = true").Find(&exits).Error; err != nil {
-		return err
-	}
-	table, err := services.NewRoutingTable(rules, exits)
 	if err != nil {
 		return err
 	}
@@ -41,11 +49,8 @@ func (h *RuleHandler) Test(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"matched": false, "host": host})
 	}
 	var selected models.Exit
-	for _, exit := range exits {
-		if exit.ID == *rule.ExitID {
-			selected = exit
-			break
-		}
+	if err := db.DB.Select("id", "name", "status").First(&selected, *rule.ExitID).Error; err != nil {
+		return err
 	}
 	return c.JSON(fiber.Map{"matched": true, "host": host,
 		"rule": fiber.Map{"id": rule.ID, "pattern": rule.Pattern, "type": rule.Type, "priority": rule.Priority},

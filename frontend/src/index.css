@@ -6,7 +6,11 @@
   body {
     @apply bg-gray-950 text-gray-100;
     color-scheme: dark;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    accent-color: #6586ff;
+    background: #0b1322;
+    color: #edf4ff;
+    overflow-wrap: anywhere;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
@@ -36,16 +40,24 @@
 
 @layer components {
   .card {
-    @apply bg-gray-900 border border-gray-800/80 rounded-2xl p-4 sm:p-5;
+    @apply border rounded-xl p-4 sm:p-5;
+    background-color: #121e30;
+    border-color: #263750;
+    min-width: 0;
   }
 
   .btn {
-    @apply inline-flex items-center justify-center min-h-10 gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors
+    @apply inline-flex items-center justify-center min-h-10 gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors
            disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
   }
 
   .btn-primary {
-    @apply btn bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white shadow-sm shadow-indigo-900/30;
+    @apply btn text-white;
+    background-color: #405dd6;
+    border: 1px solid #617cef;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: #4b68e0;
   }
 
   .btn-danger {
@@ -53,7 +65,12 @@
   }
 
   .btn-secondary {
-    @apply btn bg-gray-800 hover:bg-gray-700 active:bg-gray-900 text-gray-100 border border-gray-700;
+    @apply btn text-gray-100 border;
+    background: #1b2b42;
+    border-color: #364a65;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: #293d59;
   }
 
   .btn-ghost {
@@ -65,7 +82,10 @@
   }
 
   .input {
-    @apply w-full min-h-10 bg-gray-800/80 border border-gray-700/80 rounded-xl px-3 py-2 text-sm text-gray-100
+    min-width: 0;
+    background-color: #0d1829;
+    border-color: #3a4e69;
+    @apply w-full min-h-10 border rounded-lg px-3 py-2 text-sm text-gray-100
            placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-500/60
            transition-colors;
   }
@@ -103,16 +123,14 @@
   }
 
   .table-row-hover {
-    @apply hover:bg-gray-800/40 transition-colors;
+    @apply hover:bg-gray-800/60 transition-colors;
   }
 
-  /* Status dot with pulse for running */
   .status-dot {
     @apply w-2.5 h-2.5 rounded-full flex-shrink-0;
   }
   .status-dot-running {
-    @apply status-dot bg-green-400 shadow-[0_0_0_0_theme(colors.green.400)];
-    animation: pulse-green 2s infinite;
+    @apply status-dot bg-emerald-400;
   }
   .status-dot-stopped {
     @apply status-dot bg-gray-600;
@@ -126,7 +144,7 @@
     @apply flex flex-wrap gap-3 items-center justify-between mb-6;
   }
   .page-title {
-    @apply text-3xl sm:text-4xl font-semibold text-white tracking-tight;
+    @apply text-2xl sm:text-3xl font-semibold text-white tracking-tight;
   }
   .page-subtitle {
     @apply text-sm leading-relaxed text-gray-400 mt-1.5;
@@ -141,12 +159,6 @@
   .empty-state {
     @apply flex flex-col items-center justify-center py-16 text-center;
   }
-}
-
-@keyframes pulse-green {
-  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.4); }
-  70% { box-shadow: 0 0 0 6px rgba(74, 222, 128, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
 }
 
 @keyframes slide-in {

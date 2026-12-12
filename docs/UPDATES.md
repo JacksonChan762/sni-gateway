@@ -1,8 +1,35 @@
 # Application updates
 
-SNI Gateway supports optional unattended updates on Linux hosts using Docker Compose
-and a systemd timer. Subscription domain lists already sync and publish automatically;
-application updates are a separate operation.
+Choose the image mode before updating. The Git revision determines which scripts and Compose definition are available. The selected Docker image determines which server and console you actually run.
+
+| Deployment | Update command | Expected image |
+| --- | --- | --- |
+| Source build of Backend v2 | `./sni-gateway.sh update --source-build --apply` | `sni-gateway-local:dev` |
+| Published release or private pin | `./sni-gateway.sh update --apply` | `SNI_GATEWAY_IMAGE` or the Compose default, currently `v1.2.0` |
+
+## Backend v2 source builds
+
+Use this mode to evaluate the redesigned console and Backend v2 before a matching release image is published. A new installation from the reviewed checkout uses `./sni-gateway.sh install --source-build`. For a running stack, keep the original checkout, private `.env`, project name and volumes. Start from a trusted tracking branch that contains the new code, or follow the [branch switch](#switch-an-existing-deployment-to-another-branch) below.
+
+1. Pause unattended release-mode updates. Record the current branch, commit and running image. The updater saves a PostgreSQL dump and a rollback image tag. Separately protect the contents of the `published_routes` volume and `.env`. Pause edits and publication while taking a consistent backup.
+2. Check the target revision. The source build uses the local tag for that command only.
+
+```bash
+./sni-gateway.sh update --source-build --check
+```
+
+3. Once the target is reviewed, apply it and check the running container.
+
+```bash
+./sni-gateway.sh update --source-build --apply &&
+docker compose ps &&
+docker inspect --format '{{.Config.Image}} {{.Image}}' "$(docker compose ps -q backend)"
+curl --fail --silent --show-error http://127.0.0.1:8080/ready
+```
+
+4. Confirm the local image tag, saved routes and access policy. Verify a [routed HTTPS connection](../README.md#verify-a-connection). The new periodic probes, automatic recovery, failover and retention are off by default. No Redis service, credentials or database migration for caching are required.
+
+Repeat `--source-build` on future updates. An unqualified Compose recreation or release-mode updater can switch the backend back to the pinned release. For configuration-only changes, use [the matching recreation command](OPERATIONS.md#apply-configuration-changes). The updater can skip deployment when the source revision, mode and image are unchanged.
 
 ## Prepare a deployment
 
@@ -21,7 +48,7 @@ Check for new source without rebuilding or restarting services:
 ./sni-gateway.sh update --check
 ```
 
-Apply an update:
+Apply a release-image update with the following command.
 
 ```bash
 ./sni-gateway.sh update --apply
@@ -66,13 +93,13 @@ Set `backup_dir` to the actual directory. Keep unattended updates paused until t
 This procedure assumes an existing sing-box deployment with the `update` command
 in `sni-gateway.sh`. Start in the original checkout at the version currently deployed,
 with PostgreSQL running. Keep the same `.env` and Compose project name so Docker uses
-the existing volumes. This example targets `feature/ddns-tls-rule-folders`.
+the existing volumes. The example targets the Backend v2 review branch while [PR #9](https://github.com/JacksonChan762/sni-gateway/pull/9) is open. If the branch has been merged and removed, use the reviewed main branch instead.
 
-Create the local tracking branch at the currently deployed commit. That gives the
+Use a fresh local branch name at the currently deployed commit. If the local branch already exists, pick a different local name on the `git switch -c` line and keep the remote target unchanged. That gives the
 updater the correct old revision to record alongside the database backup.
 
 ```bash
-upgrade_branch=feature/ddns-tls-rule-folders
+upgrade_branch=feature/gateway-console-redesign
 test -z "$(git status --porcelain)" &&
 git remote set-branches --add origin "$upgrade_branch" &&
 git fetch origin &&
@@ -86,10 +113,10 @@ Confirm that `Available source` is the intended commit, then apply the update an
 check the Compose services.
 
 ```bash
-./sni-gateway.sh update --apply && docker compose ps
+./sni-gateway.sh update --source-build --apply && docker compose ps
 ```
 
-Future manual and scheduled updates use the new tracking branch.
+Future updates follow that tracking branch. Keep the source-build flag on each call until a matching release image is selected.
 
 For older deployments with Nginx ingress or a separate `update.sh`, record the
 deployed Git revision and make a PostgreSQL backup first. Fast-forward the original
@@ -98,6 +125,8 @@ Publish the saved rules if the new gateway has no published routes. If scheduled
 updates were enabled, refresh the service unit using the steps below.
 
 ## Enable daily updates (optional)
+
+The supplied timer runs the release-image updater. For source builds, change the service command to use `update --source-build --apply` before enabling it. Avoid scheduling unattended updates on a review branch.
 
 First run a manual update successfully. Edit **both paths** in
 `deploy/systemd/sni-gateway-update.service` to match your deployment checkout. The supplied
@@ -139,19 +168,20 @@ restoring a dump would discard later changes.
 1. Disable the timer and inspect the service logs.
 2. Locate the last backup's `revision` and completed `database.dump`; a `.partial` file
    is not a completed backup. Preserve `.env` and the named Docker volumes.
-3. For a transient network/build failure, rerun `./sni-gateway.sh update --apply`.
+3. For a transient network or build failure, repeat the update command for the same image mode.
 4. For a code regression, review schema compatibility before deploying the recorded
    previous revision from a separate checkout. Use the same Compose project name and
    `.env` to address the existing volumes. Do not run `docker compose down -v`.
 5. If database restoration is required, stop writers and have an operator restore the
    custom-format dump with `pg_restore` after reviewing the data-loss implications.
 
-The Publish page's rollback restores the previous routing table only; it does not roll back
-application code or database migrations.
+The **Publish** page restores the previous routing table or a selected archived revision. It leaves application code, database rows and access policy unchanged. Back up the full route volume, including the current JSON, the adjacent `.bak` and the `.history/` directory. Plan for up to five archived snapshots in addition to the current and previous files. Database history retention is independent of this limit.
 
 ## Development verification
 
-Run `python3 scripts/tests/test_update.py` to check updater behavior with temporary Git
+The image CI job builds the pre-v2 commit `5f533b2` and the proposed image. It checks clean installation, upgrades the pinned database and route volume, then restores a custom-format dump and route archive into a separate database and volume. The fixture uses an internal Docker network, synthetic rules and no host Docker socket inside the gateway. Validate real provider connectivity separately.
+
+Run `python3 -m unittest discover -s scripts/tests -v` to check updater behavior with temporary Git
 repositories and a simulated Docker CLI. These tests do not contact your upstream or
 change a running deployment. They cover check-only mode, local-change protection,
 backups, successful deployment, repeat runs, and backup/build/health failures.

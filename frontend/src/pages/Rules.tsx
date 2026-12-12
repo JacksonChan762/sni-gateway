@@ -29,9 +29,13 @@ export default function Rules() {
   const selectedFolder = folders.find(item => item.id === folder)
   const folderNames = new Map(folders.map(item => [item.id, item.name]))
   useEffect(() => {
-    const timer = window.setTimeout(() => setQuerySearch(search), 250)
+    if (search === querySearch) return
+    const timer = window.setTimeout(() => {
+      setQuerySearch(search)
+      setPage(1)
+    }, 250)
     return () => window.clearTimeout(timer)
-  }, [search])
+  }, [search, querySearch])
   useEffect(() => {
     if (typeof folder === 'number' && foldersQuery.data && !selectedFolder) {
       setFolder('all')
@@ -40,7 +44,7 @@ export default function Rules() {
   }, [folder, foldersQuery.data, selectedFolder])
   const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useQuery({
     queryKey: ['rules', page, querySearch, folder],
-    queryFn: () => getRulesPage(page, querySearch, folder === 'all' ? undefined : folder),
+    queryFn: ({ signal }) => getRulesPage(page, querySearch, folder === 'all' ? undefined : folder, signal),
     placeholderData: keepPreviousData,
   })
   const rules = isPlaceholderData ? [] : data?.rules ?? []
@@ -55,6 +59,7 @@ export default function Rules() {
 
   const invalidate = (routingChanged = true) => {
     void qc.invalidateQueries({ queryKey: ['rules'] })
+    if (routingChanged) void qc.invalidateQueries({ queryKey: ['stats'] })
     if (routingChanged) void qc.invalidateQueries({ queryKey: ['publish-status'] })
   }
 
@@ -154,7 +159,7 @@ export default function Rules() {
 
       <div className="page-header">
         <div>
-          <h1 className="page-title">Rules</h1>
+          <h1 className="page-title">Routing rules</h1>
           <p className="page-subtitle">
             {total} {querySearch ? 'matching' : 'manual'} {total === 1 ? 'rule' : 'rules'}
           </p>
@@ -180,7 +185,7 @@ export default function Rules() {
         <button className="btn-secondary ml-3" onClick={() => void foldersQuery.refetch()}>Retry folders</button>
       </div>}
 
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="filter-strip flex flex-wrap items-end gap-3">
         <div className="w-full sm:w-52">
           <label className="label" htmlFor="rule-folder-filter">Folder</label>
           <select id="rule-folder-filter" className="select" value={folder}
@@ -203,7 +208,7 @@ export default function Rules() {
               type="search"
               placeholder="Pattern or exit"
               value={search}
-              onChange={e => { setSearch(e.target.value); setPage(1) }}
+              onChange={e => setSearch(e.target.value)}
             />
           </div>
         </div>
@@ -215,6 +220,11 @@ export default function Rules() {
             <Trash2 size={13} aria-hidden="true" /> {deleteFolder.isPending ? 'Deleting…' : 'Delete folder'}
           </button>
         </div>}
+        {(search || folder !== 'all') && <button className="btn-ghost" onClick={() => {
+          setSearch('')
+          setQuerySearch('')
+          selectFolder('all')
+        }}>Clear filters</button>}
       </div>
 
       {isLoading || isPlaceholderData ? (
@@ -250,16 +260,16 @@ export default function Rules() {
       ) : (
         <div className="card p-0 overflow-hidden">
           <div role="region" aria-label="Routing rules" tabIndex={0} className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="adaptive-table w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-800/80">
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Pattern</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Type</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Exit</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Folder</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Priority</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500">Status</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500">Actions</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Pattern</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Type</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Exit</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Folder</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Priority</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Status</th>
+                  <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -268,25 +278,25 @@ export default function Rules() {
                     key={rule.id}
                     className="border-b border-gray-800/40 last:border-0 table-row-hover"
                   >
-                    <td className="px-4 py-3 font-mono text-indigo-300 text-xs">{rule.pattern}</td>
-                    <td className="px-4 py-3">
+                    <td data-label="Pattern" className="px-4 py-3 font-mono text-indigo-300 text-xs">{rule.pattern}</td>
+                    <td data-label="Type" className="px-4 py-3">
                       <span className={rule.type === 'suffix' ? 'badge-blue' : 'badge-gray'}>
                         {rule.type === 'suffix' ? 'Suffix' : 'Exact'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-gray-300 text-xs">
+                    <td data-label="Exit" className="px-4 py-3 text-gray-300 text-xs">
                       {rule.exit?.name ?? <span className="text-gray-600">—</span>}
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-400 [overflow-wrap:anywhere]">
+                    <td data-label="Folder" className="px-4 py-3 text-xs text-gray-400 [overflow-wrap:anywhere]">
                       {rule.folder_id == null ? 'Unfiled' : folderNames.get(rule.folder_id) ?? '—'}
                     </td>
-                    <td className="px-4 py-3 text-gray-500 text-xs tabular-nums">{rule.priority}</td>
-                    <td className="px-4 py-3">
+                    <td data-label="Priority" className="px-4 py-3 text-gray-500 text-xs tabular-nums">{rule.priority}</td>
+                    <td data-label="Status" className="px-4 py-3">
                       <span className={rule.enabled ? 'badge-green' : 'badge-gray'}>
                         {rule.enabled ? 'Enabled' : 'Disabled'}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td data-label="Actions" className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           className="btn-ghost p-1.5"
@@ -311,7 +321,7 @@ export default function Rules() {
               </tbody>
             </table>
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs text-gray-400 border-t border-gray-800/50">
+          <div className="pager flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs text-gray-400 border-t border-gray-800/50">
             <span>Showing {(page - 1) * 50 + 1}–{Math.min(page * 50, total)} of {total} rules{isFetching ? ' · Updating…' : ''}</span>
             <div className="flex items-center gap-2">
               <button className="btn-secondary" disabled={page <= 1 || isFetching} onClick={() => setPage(page - 1)}>Previous</button>

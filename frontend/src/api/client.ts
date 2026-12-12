@@ -148,9 +148,24 @@ export const searchVPNServers = (provider: string, protocol: string, country: st
   const params = new URLSearchParams({ provider, protocol, country, query, offset: String(offset), limit: '50' })
   return api.get<{ source_commit: string; total: number; servers: VPNServer[] }>(`/providers/servers?${params}`).then(r => r.data)
 }
-export const createExit = (data: Partial<Exit> & { config_yaml?: string; auto_server?: boolean; wireguard_private_key?: string; wireguard_addresses?: string; wireguard_preshared_key?: string; wireguard_dns?: string; openvpn_user?: string; openvpn_password?: string; openvpn_profile?: string; openvpn_cert?: string; openvpn_key?: string; openvpn_key_passphrase?: string }) =>
+export type ExitInput = Partial<Exit> & {
+  config_yaml?: string
+  auto_server?: boolean
+  wireguard_private_key?: string
+  wireguard_addresses?: string
+  wireguard_preshared_key?: string
+  wireguard_dns?: string
+  openvpn_user?: string
+  openvpn_password?: string
+  openvpn_profile?: string
+  openvpn_cert?: string
+  openvpn_key?: string
+  openvpn_key_passphrase?: string
+}
+
+export const createExit = (data: ExitInput) =>
   api.post<Exit>('/exits', data).then(r => r.data)
-export const updateExit = (id: number, data: Partial<Exit> & { config_yaml?: string; auto_server?: boolean; wireguard_private_key?: string; wireguard_addresses?: string; wireguard_preshared_key?: string; openvpn_user?: string; openvpn_password?: string; openvpn_profile?: string; openvpn_cert?: string; openvpn_key?: string; openvpn_key_passphrase?: string }) =>
+export const updateExit = (id: number, data: ExitInput) =>
   api.put<Exit>(`/exits/${id}`, data).then(r => r.data)
 export const deleteExit = (id: number) => api.delete(`/exits/${id}`).then(r => r.data)
 export const startExit = (id: number) => api.post<{ status: string; public_ip: string }>(`/exits/${id}/start`).then(r => r.data)
@@ -167,10 +182,10 @@ export const getExitStatus = (id: number) =>
 // ─── Rules ───────────────────────────────────────────────────────────────────
 
 export const getRules = () => api.get<Rule[]>('/rules?source=manual').then(r => r.data)
-export const getRulesPage = (page: number, search: string, folder?: number | 'unfiled') => {
+export const getRulesPage = (page: number, search: string, folder?: number | 'unfiled', signal?: AbortSignal) => {
   const params = new URLSearchParams({ source: 'manual', page: String(page), limit: '50', q: search })
   if (folder !== undefined) params.set('folder_id', String(folder))
-  return api.get<{ rules: Rule[]; total: number; page: number; limit: number }>(`/rules?${params}`).then(r => r.data)
+  return api.get<{ rules: Rule[]; total: number; page: number; limit: number }>(`/rules?${params}`, { signal }).then(r => r.data)
 }
 export const createRule = (data: Partial<Rule>) => api.post<Rule>('/rules', data).then(r => r.data)
 export const createRulesBulk = (rules: Partial<Rule>[]) =>
@@ -193,8 +208,18 @@ export const updateSubscription = (id: number, data: Partial<Subscription>) =>
   api.put<Subscription>(`/subscriptions/${id}`, data).then(r => r.data)
 export const deleteSubscription = (id: number) =>
   api.delete(`/subscriptions/${id}`).then(r => r.data)
-export const syncSubscription = (id: number) =>
-  api.post(`/subscriptions/${id}/sync`).then(r => r.data)
+export const syncSubscription = (id: number, digest?: string) =>
+  api.post(`/subscriptions/${id}/sync`, undefined, digest
+    ? { headers: { 'X-Confirm-Subscription-SHA256': digest } } : {}).then(r => r.data)
+
+export function syncReview(err: unknown) {
+  if (!axios.isAxiosError(err) || err.response?.status !== 409) return
+  const data = err.response.data
+  if (typeof data?.sha256 === 'string' && /^[0-9a-f]{64}$/.test(data.sha256) &&
+      Number.isSafeInteger(data.before) && Number.isSafeInteger(data.after)) {
+    return { digest: data.sha256, before: data.before, after: data.after }
+  }
+}
 
 // ─── Publish ─────────────────────────────────────────────────────────────────
 
@@ -203,7 +228,10 @@ export const previewConfig = () =>
 export const validateConfig = () =>
   api.post<{ valid: boolean; error?: string }>('/publish/validate').then(r => r.data)
 export const applyConfig = () => api.post('/publish/apply').then(r => r.data)
-export const rollbackConfig = () => api.post('/publish/rollback').then(r => r.data)
+export const rollbackConfig = (revision?: string) =>
+  api.post('/publish/rollback', undefined, { params: { revision } }).then(r => r.data)
+export const getRevisions = () =>
+  api.get<{ id: string; created_at: string }[]>('/publish/revisions').then(r => r.data)
 export const getPublishHistory = () =>
   api.get<PublishHistory[]>('/publish/history').then(r => r.data)
 

@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 // Walk past package.json files used only to set the module type in dist/.
 export function packageRoot(moduleId) {
   const filename = moduleId.replace(/^\0/, '').split('?')[0]
-  if (!isAbsolute(filename) || !filename.includes('/node_modules/')) return null
+  if (!isAbsolute(filename) || !/[\\/]node_modules[\\/]/.test(filename)) return null
   let directory = dirname(filename)
   while (dirname(directory) !== directory) {
     const manifest = join(directory, 'package.json')

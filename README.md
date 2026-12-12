@@ -7,6 +7,58 @@ Route HTTPS connections to different VPN exits by domain name. SNI Gateway uses 
 
 The gateway reads the TLS Server Name Indication (SNI), selects the published route, and forwards the original connection through the chosen VPN. TLS remains between the client and destination website; the gateway does not need the website's certificate or private key.
 
+**This guide covers the Backend v2 source tree.** Compose still defaults to `v1.2.0`. Choose the source build below to try this revision. Both modes use the existing gateway and PostgreSQL services. Neither requires Redis.
+
+[Install](#install) · [Configure routing](#configure-routing) · [Operations](docs/OPERATIONS.md) · [API](docs/API.md) · [Upgrades and rollback](docs/UPDATES.md) · [Cache design](docs/CACHE.md)
+
+## Requirements
+
+- Docker and Docker Compose v2 with `up --wait` support, and an account that can access the Docker daemon.
+- Bash and OpenSSL for installation. Git and `flock` for updates.
+- Available host TCP ports 80, 443, and loopback port 8080.
+- VPN credentials or a complete custom WireGuard/OpenVPN configuration.
+
+## Install
+
+Choose one mode in the repository checkout. For an existing deployment, follow the [upgrade procedure](docs/UPDATES.md#backend-v2-source-builds) and keep the project name, volumes and private `.env`.
+
+| Goal | First install | Subsequent updates |
+| --- | --- | --- |
+| Backend v2 from this branch | `./sni-gateway.sh install --source-build` | `./sni-gateway.sh update --source-build --apply` |
+| Compose release image | `./sni-gateway.sh install` | `./sni-gateway.sh update --apply` |
+
+Docker builds the UI and backend in source mode. Go and Node.js run inside the build containers. Release mode pulls the configured image from GHCR. Set `SNI_GATEWAY_IMAGE` for a private mirror or digest pin. Both modes prepare sing-box and wait for Compose readiness.
+
+The installer creates a private `.env` with a random password and JWT secret on first use. It keeps an existing file and checks the credentials.
+
+Open `http://127.0.0.1:8080` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`. For a remote server, forward the admin port over SSH:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 user@gateway-host
+```
+
+Then open the same local URL. Keep `.env` and database backups private; they contain credentials and VPN configuration.
+
+## Configure routing
+
+1. **Create an exit.** Open **VPN exits** and select a built-in provider, country or city, and WireGuard or OpenVPN. Enter the credentials requested by the form. To use your own VPN server, choose the custom provider and import a WireGuard `.conf` or a portable OpenVPN `.ovpn` profile with its required certificates and keys.
+2. **Check the exit.** Startup probes the public IP through the VPN. **Running** indicates that the probe succeeded; **Unhealthy** indicates failure. **Check status** probes the current connection again. Managed sing-box exits suppress connection logging.
+3. **Add rules.** Map exact domains or domain suffixes to exits. Use **New folder** on the Rules page to organize manual rules, then choose a folder when adding or editing rules. You can filter by folder and search within it. Deleting a folder moves its rules to **Unfiled**.
+4. **Publish.** In **Publish**, use **Preview routes**, **Check saved rules** and **Publish routes**. New connections use the published table. Subscription updates apply only their own rules and required exits, leaving manual drafts untouched.
+5. **Enable access control.** In **Access control**, add the trusted public source IPs or CIDRs, enable enforcement, and save. New installations block forwarding until this step. See the [access-control guide](docs/ACCESS-CONTROL.md).
+6. **Send client traffic to the gateway.** Configure client DNS or a hosts entry for the routed domains, then access them over HTTPS.
+
+### Verify a connection
+
+`GET /ready` checks the HTTP and TLS listeners. To verify the full VPN path, publish an exact rule for `api.ipify.org`. Run this on an allowed client after replacing `GATEWAY_IP` with the gateway address.
+
+```bash
+curl --noproxy '*' --max-time 30 \
+  --resolve api.ipify.org:443:GATEWAY_IP https://api.ipify.org/
+```
+
+The response should be the selected VPN's public IP. `--resolve` sends the connection to the gateway while preserving the destination hostname and TLS certificate verification.
+
 ## Architecture
 
 ```mermaid
@@ -26,150 +78,43 @@ Docker Compose runs the backend and PostgreSQL. The backend serves the built Rea
 | Host TCP 80 | Redirect allowed sources with matched domains to HTTPS |
 | Host TCP 443 | TLS passthrough for allowed sources with published SNI rules |
 | `127.0.0.1:8080` | Admin UI and API |
-| Container TCP 1080 | Per-exit SOCKS listener on the private `vpn-net` network; not published on the host |
+| Container TCP 1080 | Per-exit SOCKS listener on the private `vpn-net` network, accessible only inside that network |
 
 Destination DNS lookups go through the selected VPN. Custom OpenVPN profiles that identify the VPN server by hostname use local DNS to establish the tunnel first.
 
-## Requirements
+## Backend v2 operations
 
-- Docker and Docker Compose v2 with `up --wait` support, and an account that can access the Docker daemon.
-- Bash and OpenSSL for installation; Git and `flock` for updates.
-- Available host TCP ports 80, 443, and loopback port 8080.
-- VPN credentials or a complete custom WireGuard/OpenVPN configuration.
+Periodic VPN probes, recovery, failover and history cleanup are off by default. The existing 12-hour exit restart schedule and WireGuard DDNS checks run independently. Keep one writer per route snapshot volume.
 
-The installer pulls the release image from GHCR. Go and Node.js are only needed on the host for local development.
-
-## Install
-
-Run from the repository checkout:
-
-```bash
-./sni-gateway.sh install
-```
-
-Use `install --source-build` for an explicit local build. For a private mirror or a digest pin, set `SNI_GATEWAY_IMAGE` in `.env`. The default v1.2.0 image requires a published linux/amd64 release. See [image upgrades and rollback](docs/UPDATES.md#release-images).
-
-The installer creates a private `.env` with random admin credentials and automatic country database updates when one does not exist, pulls the versioned application image, prepares the sing-box image specified by the backend, and waits for Compose health checks. An existing `.env` is retained and its credentials are validated.
-
-Open `http://127.0.0.1:8080` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `.env`. For a remote server, forward the admin port over SSH:
-
-```bash
-ssh -L 8080:127.0.0.1:8080 user@gateway-host
-```
-
-Then open the same local URL. Keep `.env` and database backups private; they contain credentials and VPN configuration.
-
-## Configure routing
-
-1. **Create an exit.** Select a built-in provider, country or city, and WireGuard or OpenVPN. Enter the credentials requested by the form. To use your own VPN server, choose **Custom configuration** and import a WireGuard `.conf` or a portable OpenVPN `.ovpn` profile with its required certificates and keys.
-2. **Check the exit.** Startup probes the public IP through the VPN. **Running** indicates that the probe succeeded; **Unhealthy** indicates failure. **Check status** probes the current connection again. Managed sing-box exits suppress connection logging.
-3. **Add rules.** Map exact domains or domain suffixes to exits. Use **New folder** on the Rules page to organize manual rules, then choose a folder when adding or editing rules. You can filter by folder and search within it. Deleting a folder moves its rules to **Unfiled**.
-4. **Publish.** Validate and publish the saved rules from **Publish**. New connections immediately use the published table. Rollback restores the previous table. Subscription syncs can also publish updates.
-5. **Enable Access Control.** Add the trusted public source IPs or CIDRs, enable enforcement, and save. New installations block forwarding until this step. See the [access-control guide](docs/ACCESS-CONTROL.md).
-6. **Send client traffic to the gateway.** Configure client DNS or a hosts entry for the routed domains, then access them over HTTPS.
-
-Provider credentials depend on the provider and protocol: OpenVPN may require service credentials and client certificates; WireGuard requires a private key and, where applicable, a tunnel address and preshared key. The UI shows the required fields.
-
-For automatic provider selection, a selected city determines the endpoint filter; otherwise the country is used. Each connection measures up to four candidate endpoints from container startup through a successful public-IP probe. It selects the fastest successful candidate and tries another successful candidate if the final connection fails. Each trial’s public-IP probe allows up to 40 seconds, with a five-minute limit for the overall connection process. Only the sampled candidates are compared. **Restart** repeats selection; **Check status** only probes the current endpoint. The displayed public IP is the measured VPN exit address, which can differ from the catalog endpoint IP.
-
-WireGuard environment YAML and OpenVPN YAML exports are application import/export formats, not standalone Compose files. See the [API reference](docs/API.md) for request examples.
-
-### Use a DDNS hostname for a WireGuard exit
-
-SNI Gateway connects as a WireGuard client to your VPN server. Choose **Custom configuration** and import your client profile (for example, `wg0.conf`) with this line in `[Peer]`.
-
-```ini
-Endpoint = vpn.example.com:51820
-```
-
-Use a DDNS hostname that resolves to an address the exit container can reach, and set the port to the server's WireGuard UDP port. You can also paste `vpn.example.com:51820` directly into **Endpoint address**. An AAAA-only hostname requires IPv6 connectivity from the exit container. sing-box resolves the peer hostname using the exit container's DNS and can look it up again when initiating a handshake. DNS for traffic sent through the exit goes through the VPN.
-
-The gateway checks active custom WireGuard hostname exits for DNS address changes. When the new DNS answer persists and two VPN probes fail, it attempts one restart of the affected container for that change. The first DNS result after backend startup establishes the comparison baseline. Use **Restart** to retry immediately.
-
-The import preserves `MTU` from `[Interface]` and `PersistentKeepalive` from `[Peer]`. Edit them under **Advanced settings**. An MTU suited to the path can help avoid fragmentation or stalls. Keepalive can keep a NAT mapping open during idle periods.
-
-## Access Control
-
-The gateway checks the direct source IP on HTTP and TLS before applying the published domain rules. Optional country filtering uses a local DB-IP Country Lite database. Existing deployments with published routes show an unprotected warning until enforcement is enabled.
-
-[Setup, upgrades and troubleshooting](docs/ACCESS-CONTROL.md)
-
-### Country database and authorization
-
-The backend automatically downloads and updates DB-IP Country Lite without an extra container. Use IP-only, IP and country, or explicitly opt into country-only access. Country-only access is not private authentication and may violate your VPS provider policy. Existing policies are not automatically broadened during upgrade.
-
-## Configuration
-
-Edit `.env` before installing or applying an update:
-
-| Variable | Default / behavior |
+| Task | Reference |
 | --- | --- |
-| `ADMIN_USERNAME` | `admin` on first install |
-| `ADMIN_PASSWORD` | Randomly generated on first install |
-| `JWT_SECRET` | Randomly generated on first install |
-| `TLS_IDLE_TIMEOUT` | `5m`; closes TLS connections after no traffic in either direction |
-| `TLS_MAX_CONNECTIONS` | `2048`; maximum simultaneous TCP/TLS connections across all exits |
-| `GEOIP_AUTO_UPDATE` | `true`; download and update the country database automatically |
-| `GEOIP_RELOAD_INTERVAL` | `24h` |
-| `GEOIP_MAX_AGE` | `1080h` (45 days) |
-| `EXIT_RESTART_CRON` | `@every 12h`; use `disabled` to turn off scheduled exit restarts |
-| `WIREGUARD_DDNS_CHECK_INTERVAL` | `30s`; set to `0` to disable automatic recovery after DNS changes |
-| `PROVIDER_CATALOG_UPDATE_INTERVAL` | `24h` |
+| Set up VPN profiles, DDNS, PostgreSQL, monitoring and retention | [Operations handbook](docs/OPERATIONS.md) |
+| Manage IP and country restrictions | [Access control](docs/ACCESS-CONTROL.md) |
+| Use cursor pagination, review feed reductions or scrape metrics | [API reference](docs/API.md) |
+| Change versions, back up or roll back | [Updates](docs/UPDATES.md) |
+| Understand local caching and the future Redis interface | [Catalog cache](docs/CACHE.md) |
 
-Published route snapshots and the provider catalog cache use the `published_routes` volume. PostgreSQL uses `postgres_data`. The backend accesses the Docker socket to create, inspect, and stop exit containers.
+The provider catalog uses a local cache. This release has no Redis connection settings. The cache holds no VPN credentials and is outside the forwarding path.
 
-## Operations
+## Scope
 
-```bash
-# Check for updates without changing the deployment
-./sni-gateway.sh update --check
-
-# Back up PostgreSQL, update the tracked branch, pull the configured release image, and wait for health
-./sni-gateway.sh update --apply
-
-# Inspect the application and a VPN exit (replace EXIT_NAME)
-docker compose ps
-docker compose logs --tail=100 backend
-docker logs --tail=100 singbox-EXIT_NAME
-
-# Stop managed exits and the Compose stack
-./scripts/stop.sh
-```
-
-For an in-place upgrade to the feature branch, see [switching an existing deployment to another branch](docs/UPDATES.md#switch-an-existing-deployment-to-another-branch).
-
-The updater preserves database and route volumes. Existing VPN containers keep their current runtime image until restarted; use **Restart** in the UI after an image update. See [application updates](docs/UPDATES.md) for unattended updates, backups, and recovery.
-
-Compose health checks verify application readiness. They do not verify that a VPN can reach a destination. To test the full path, create and publish an exact rule for `api.ipify.org`, then run this command with your gateway's IP:
-
-```bash
-curl --noproxy '*' --max-time 30 \
-  --resolve api.ipify.org:443:GATEWAY_IP https://api.ipify.org/
-```
-
-The response should be the selected VPN's public IP. `--resolve` sends the connection to the gateway while preserving the destination hostname and TLS certificate verification.
-
-If Docker reports permission denied for its socket, check `docker info` and your current session's group membership. After an administrator grants Docker access, start a new login session so the group change takes effect. If the application is healthy but HTTPS fails, inspect the exit logs and use **Check status**; DNS or tunnel timeouts can prevent forwarding even while the container is running.
+The gateway supports HTTPS over TCP with SNI. It does not forward QUIC/HTTP3 or TLS connections without SNI. Plain HTTP is redirected to HTTPS only for matched domains. Idle TLS connections close according to `TLS_IDLE_TIMEOUT`, and active TLS connections close when the gateway shuts down.
 
 ## Development checks
+
+Use a current Go 1.27 patch release and Node.js 22.12 or later. CI runs integration tests against a disposable PostgreSQL 16 database. To include these tests locally, set `SNI_TEST_DATABASE_URL` to a dedicated test database where creating the `pg_trgm` extension is allowed.
 
 ```bash
 (cd backend && go test -race ./... && go vet ./...)
 python3 -m unittest discover -s scripts/tests -v
 bash -n sni-gateway.sh
-(cd frontend && npm ci && npm run test:licenses && npm run build)
+(cd frontend && npm ci && npm audit && npm run test:licenses && node --experimental-strip-types --test build/exit-config.test.mjs && npm run build)
 
 # Build the complete application using Docker
 docker build -f backend/Dockerfile -t sni-gateway-local:dev .
 ```
 
 Unit tests and image builds do not establish a real VPN tunnel. Full verification also requires a working VPN exit and a routed HTTPS request as shown above.
-
-## Scope
-
-The gateway supports HTTPS over TCP with SNI. It does not forward QUIC/HTTP3 or TLS connections without SNI. Plain HTTP is redirected to HTTPS only for matched domains. Idle TLS connections close according to `TLS_IDLE_TIMEOUT`, and active TLS connections close when the gateway shuts down.
-
-The dashboard shows used TLS slots and the number of connections rejected at capacity since the backend started. Slots include connections waiting for a ClientHello or SOCKS connection. To test a higher limit, set `TLS_MAX_CONNECTIONS=4096` in `.env` and recreate the backend with `docker compose up -d --no-build backend`. Allow more than two open descriptors per established TLS connection in the backend process. At 4,096 established connections, the two relay buffers per connection account for about 256 MiB, in addition to socket, runtime, and VPN memory. Measure sustained traffic and bursts before using a higher limit in production.
 
 ## License
 

@@ -1,13 +1,14 @@
+import RouteTest from '../components/RouteTest'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   previewConfig, validateConfig, applyConfig, rollbackConfig,
-  getPublishHistory, getPublishStatus, getApiError, testRoute, type RouteMatch,
+  getPublishHistory, getRevisions, getPublishStatus, getApiError,
 } from '../api/client'
 import { type PublishHistory } from '../api/client'
 import {
   Eye, CheckCircle, Upload, RotateCcw, XCircle, Clock,
-  ChevronDown, ChevronUp, History,
+  History,
 } from 'lucide-react'
 import { useToast } from '../components/Toast'
 import { useConfirm } from '../components/ConfirmModal'
@@ -25,25 +26,27 @@ export default function Publish() {
     queryFn: getPublishStatus,
     refetchOnMount: 'always',
   })
-  const [host, setHost] = useState('')
-  const [match, setMatch] = useState<RouteMatch | null>(null)
-  const [matchLoading, setMatchLoading] = useState(false)
-  const [matchError, setMatchError] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const [validationResult, setValidationResult] = useState<{ valid: boolean; error?: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [validateLoading, setValidateLoading] = useState(false)
   const [applyLoading, setApplyLoading] = useState(false)
+  const { data: revisions = [], error: archiveError } = useQuery({
+    queryKey: ['revisions'], queryFn: getRevisions, refetchInterval: 30_000,
+  })
+  const [revision, setRevision] = useState('')
   const [rollbackLoading, setRollbackLoading] = useState(false)
   const actionBusy = previewLoading || validateLoading || applyLoading || rollbackLoading
 
   const refreshPublication = () => {
+    void qc.invalidateQueries({ queryKey: ['revisions'] })
     void qc.invalidateQueries({ queryKey: ['publish-history'] })
     void qc.invalidateQueries({ queryKey: ['publish-status'] })
     void qc.invalidateQueries({ queryKey: ['stats'] })
   }
 
   const handlePreview = async () => {
+    setPreview(null)
     setPreviewLoading(true)
     try {
       const res = await previewConfig()
@@ -56,6 +59,7 @@ export default function Publish() {
   }
 
   const handleValidate = async () => {
+    setValidationResult(null)
     setValidateLoading(true)
     try {
       const res = await validateConfig()
@@ -93,18 +97,20 @@ export default function Publish() {
     }
   }
 
+  const missingRevision = revision && !revisions.some(r => r.id === revision)
   const handleRollback = async () => {
     const ok = await confirm({
       title: 'Rollback Configuration',
-      message: 'Restore the previous published routes? New connections will use that version immediately.',
+      message: `Restore ${revision || 'the previous published routes'}? New connections will use that version immediately. Saved edits will stay unchanged.`,
       confirmText: 'Rollback',
       dangerous: true,
     })
     if (!ok) return
     setRollbackLoading(true)
     try {
-      await rollbackConfig()
-      toast.success('Rolled back to previous configuration')
+      await rollbackConfig(revision || undefined)
+      setRevision('')
+      toast.success('Published routes restored')
       setPreview(null)
       setValidationResult(null)
       refreshPublication()
@@ -121,9 +127,6 @@ export default function Publish() {
       label: '1. Preview routes',
       desc: 'See the configuration that saved rules will generate',
       icon: Eye,
-      color: 'text-indigo-400',
-      border: 'hover:border-indigo-700/60',
-      bg: 'hover:bg-indigo-950/20',
       onClick: handlePreview,
       loading: previewLoading,
     },
@@ -131,9 +134,6 @@ export default function Publish() {
       label: '2. Check saved rules',
       desc: 'Confirm saved rules can generate a configuration',
       icon: CheckCircle,
-      color: 'text-blue-400',
-      border: 'hover:border-blue-700/60',
-      bg: 'hover:bg-blue-950/20',
       onClick: handleValidate,
       loading: validateLoading,
     },
@@ -141,9 +141,6 @@ export default function Publish() {
       label: '3. Publish routes',
       desc: 'Activate saved routes for new connections',
       icon: Upload,
-      color: 'text-green-400',
-      border: 'hover:border-green-700/60',
-      bg: 'hover:bg-green-950/20',
       onClick: handleApply,
       loading: applyLoading,
     },
@@ -154,7 +151,7 @@ export default function Publish() {
       {confirmModal}
 
       <div>
-        <h1 className="page-title">Publish</h1>
+        <h1 className="page-title">Publish routes</h1>
         <p className="page-subtitle">Saved routing changes take effect after you publish them.</p>
       </div>
 
@@ -172,59 +169,27 @@ export default function Publish() {
       ) : null}
 
       {/* Action cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        {actionCards.map(({ label, desc, icon: Icon, color, border, bg, onClick, loading }) => (
+      <div className="publish-actions">
+        {actionCards.map(({ label, desc, icon: Icon, onClick, loading }) => (
           <button
             key={label}
-            className={`card text-left transition-all ${border} ${bg} disabled:opacity-60`}
+            className="publish-action"
             onClick={onClick}
             disabled={actionBusy}
           >
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 ${
-              loading ? 'bg-gray-800' : 'bg-gray-800/60'
-            }`}>
+            <div className="step-icon">
               {loading ? (
                 <svg className="animate-spin h-4 w-4 text-gray-400" viewBox="0 0 24 24" fill="none">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
               ) : (
-                <Icon size={18} className={color} />
+                <Icon size={18} aria-hidden="true" />
               )}
             </div>
-            <div className="font-medium text-sm text-white mb-0.5">{label}</div>
-            <div className="text-xs text-gray-500 leading-relaxed">{desc}</div>
+            <div><strong>{label}</strong><p>{desc}</p></div>
           </button>
         ))}
-      </div>
-
-      <form className="card space-y-3" onSubmit={async e => {
-        e.preventDefault()
-        setMatchLoading(true); setMatch(null); setMatchError('')
-        try { setMatch(await testRoute(host)) }
-        catch (error) { setMatchError(getApiError(error)) }
-        finally { setMatchLoading(false) }
-      }}>
-        <label htmlFor="route-host" className="block font-medium text-sm">Test domain routing</label>
-        <p className="text-xs text-gray-400">Preview saved rules, including unpublished changes. This does not test the live VPN connection.</p>
-        <div className="flex gap-2">
-          <input id="route-host" className="input flex-1" placeholder="example.com" value={host} disabled={matchLoading} onChange={e => { setHost(e.target.value); setMatch(null); setMatchError('') }} required />
-          <button className="btn-primary" disabled={matchLoading}>{matchLoading ? 'Checking…' : 'Test Match'}</button>
-        </div>
-        {matchError && <p role="alert" className="text-sm text-red-400">{matchError}</p>}
-        {match && <p role="status" className="text-sm text-gray-300">
-          {match.matched ? `${match.host} → ${match.exit?.name} (${match.exit?.status}); ${match.rule?.type} ${match.rule?.pattern}, priority ${match.rule?.priority}` : `${match.host}: no matching route`}
-        </p>}
-      </form>
-
-      {/* Workflow hint */}
-      <div className="flex items-center gap-2 text-xs text-gray-600">
-        <span className="px-2 py-1 rounded bg-gray-800 text-gray-500">Preview</span>
-        <span>→</span>
-        <span className="px-2 py-1 rounded bg-gray-800 text-gray-500">Check rules</span>
-        <span>→</span>
-        <span className="px-2 py-1 rounded bg-gray-800 text-gray-500">Publish</span>
-        <span className="ml-2 text-gray-700">recommended workflow</span>
       </div>
 
       {/* Validation result */}
@@ -263,11 +228,11 @@ export default function Publish() {
 
       {/* Config preview */}
       {preview && (
-        <div className="card p-0 overflow-hidden">
+        <div className="card p-0 overflow-hidden" role="region" aria-label="Generated configuration">
           <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800">
             <span className="text-sm font-medium text-gray-300 flex items-center gap-2">
               <Eye size={14} className="text-indigo-400" />
-              Generated Config Preview
+              Generated configuration
             </span>
             <button
               className="btn-ghost text-xs p-1.5"
@@ -283,16 +248,32 @@ export default function Publish() {
         </div>
       )}
 
+      <RouteTest />
+
       {/* History */}
       <div className="card p-0 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-5 py-4 border-b border-gray-800">
           <History size={15} className="text-gray-500" />
-          <h2 className="text-sm font-semibold text-gray-300">Publish History</h2>
+          <h2 className="text-sm font-semibold text-gray-300">Publish history</h2>
           {history.length > 0 && (
             <span className="badge-gray">{history.length}</span>
           )}
-          <button className="btn-secondary text-xs ml-auto" disabled={actionBusy} onClick={handleRollback}>
-            <RotateCcw size={13} /> {rollbackLoading ? 'Restoring…' : 'Restore previous configuration'}
+        </div>
+        <div className="flex flex-wrap gap-3 px-5 py-3 items-center">
+          {archiveError && <span role="alert">Could not load saved revisions.</span>}
+          {(revisions.length > 0 || missingRevision) && <label className="min-w-0">
+            <span className="label">Restore published routes</span>
+            <select className="select" value={revision} disabled={actionBusy}
+              onChange={e => setRevision(e.target.value)}>
+              <option value="">Previous configuration</option>
+              {missingRevision && <option disabled value={revision}>Revision expired</option>}
+              {revisions.map(r => <option key={r.id} value={r.id}>
+                {new Date(r.created_at).toLocaleString()} · {r.id.slice(-8)}
+              </option>)}
+            </select>
+          </label>}
+          <button className="btn-secondary text-xs ml-auto" disabled={actionBusy || !!missingRevision} onClick={handleRollback}>
+            <RotateCcw size={13} /> {rollbackLoading ? 'Restoring…' : revision ? 'Restore selected revision' : 'Restore previous configuration'}
           </button>
         </div>
         {historyError && <div role="alert" className="px-5 py-3 border-b border-red-800 text-sm text-red-300">
@@ -309,13 +290,13 @@ export default function Publish() {
           </div>
         ) : (
           <div role="region" aria-label="Publication history" tabIndex={0} className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="adaptive-table w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-800/80">
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500">Version</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500">Status</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500">Message</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-gray-500">Time</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Version</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Status</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Message</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Time</th>
                 </tr>
               </thead>
               <tbody>
@@ -338,8 +319,8 @@ function HistoryRow({ h }: { h: PublishHistory }) {
 
   return (
     <tr className="border-b border-gray-800/40 last:border-0 table-row-hover">
-      <td className="px-5 py-3 font-mono text-gray-400 text-xs">{h.version}</td>
-      <td className="px-5 py-3">
+      <td data-label="Version" className="px-5 py-3 font-mono text-gray-400 text-xs">{h.version}</td>
+      <td data-label="Status" className="px-5 py-3">
         <div className="flex items-center gap-1.5">
           {isSuccess && <CheckCircle size={13} className="text-green-400" />}
           {isFailed && <XCircle size={13} className="text-red-400" />}
@@ -352,8 +333,8 @@ function HistoryRow({ h }: { h: PublishHistory }) {
           </span>
         </div>
       </td>
-      <td className="px-5 py-3 text-gray-400 text-xs max-w-sm whitespace-pre-wrap break-words">{h.message}</td>
-      <td className="px-5 py-3 text-gray-600 text-xs whitespace-nowrap">
+      <td data-label="Message" className="px-5 py-3 text-gray-400 text-xs max-w-sm whitespace-pre-wrap break-words">{h.message}</td>
+      <td data-label="Time" className="px-5 py-3 text-gray-600 text-xs whitespace-nowrap">
         {new Date(h.created_at).toLocaleString()}
       </td>
     </tr>

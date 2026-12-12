@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   getSubscriptions, createSubscription, updateSubscription,
-  deleteSubscription, syncSubscription, getExits, getApiError,
+  deleteSubscription, syncSubscription, syncReview, getExits, getApiError,
 } from '../api/client'
 import { type Subscription } from '../api/client'
 import {
@@ -21,39 +21,74 @@ export default function Subscriptions() {
   const { data: exits = [] } = useQuery({ queryKey: ['exits'], queryFn: getExits })
   const [showForm, setShowForm] = useState(false)
   const [editSub, setEditSub] = useState<Subscription | null>(null)
-  const [syncing, setSyncing] = useState<number | null>(null)
+  const [syncing, setSyncing] = useState<number[]>([])
+  const [search, setSearch] = useState('')
+  const [state, setState] = useState('all')
+  const visible = subs.filter(sub => {
+    const text = [sub.name, sub.exit?.name, sub.url].join(' ').toLowerCase()
+    return text.includes(search.trim().toLowerCase()) && (state === 'all' ||
+      (state === 'failed' ? sub.last_sync_status === 'failed' : sub.enabled === (state === 'enabled')))
+  })
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['subscriptions'] })
     void qc.invalidateQueries({ queryKey: ['publish-status'] })
+    void qc.invalidateQueries({ queryKey: ['publish-history'] })
+    void qc.invalidateQueries({ queryKey: ['revisions'] })
+    void qc.invalidateQueries({ queryKey: ['rules'] })
+    void qc.invalidateQueries({ queryKey: ['stats'] })
+  }
+
+  const saved = (sub: Subscription) => {
+    invalidate()
+    setShowForm(false)
+    setEditSub(null)
+    if (sub.enabled && sub.last_sync_status === 'failed') {
+      toast.error('Subscription saved. Sync failed. Review the error and use Sync to retry.')
+    } else {
+      toast.success('Subscription saved')
+    }
   }
 
   const createMut = useMutation({
     mutationFn: createSubscription,
-    onSuccess: () => { invalidate(); setShowForm(false); toast.success('Subscription created') },
-    onError: err => toast.error(getApiError(err)),
+    onSuccess: saved,
+    onError: err => { invalidate(); toast.error(getApiError(err)) },
   })
   const updateMut = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) => updateSubscription(id, data),
-    onSuccess: () => { invalidate(); setEditSub(null); toast.success('Subscription updated') },
-    onError: err => toast.error(getApiError(err)),
+    onSuccess: saved,
+    onError: err => { invalidate(); toast.error(getApiError(err)) },
   })
   const deleteMut = useMutation({
     mutationFn: deleteSubscription,
     onSuccess: () => { invalidate(); toast.success('Subscription deleted') },
-    onError: err => toast.error(getApiError(err)),
+    onError: err => { invalidate(); toast.error(getApiError(err)) },
   })
 
   const handleSync = async (sub: Subscription) => {
-    setSyncing(sub.id)
+    setSyncing(ids => [...ids, sub.id])
     try {
-      await syncSubscription(sub.id)
-      invalidate()
+      try {
+        await syncSubscription(sub.id)
+      } catch (err) {
+        const review = syncReview(err)
+        if (!review) throw err
+        const ok = await confirm({
+          title: 'Review subscription change',
+          message: `Replace ${review.before} rules with ${review.after} for "${sub.name}" and publish immediately? Only this exact list will be accepted. SHA-256 ${review.digest}`,
+          confirmText: 'Replace and publish',
+          dangerous: true,
+        })
+        if (!ok) return
+        await syncSubscription(sub.id, review.digest)
+      }
       toast.success(`"${sub.name}" synced successfully`)
     } catch (err) {
       toast.error(getApiError(err))
     } finally {
-      setSyncing(null)
+      invalidate()
+      setSyncing(ids => ids.filter(id => id !== sub.id))
     }
   }
 
@@ -74,7 +109,7 @@ export default function Subscriptions() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Subscriptions</h1>
-          <p className="page-subtitle">Sync remote .list rule files automatically</p>
+          <p className="page-subtitle">Enabled lists sync and publish routing changes automatically.</p>
         </div>
         <button className="btn-primary" onClick={() => setShowForm(true)}>
           <Plus size={15} /> New Subscription
@@ -82,7 +117,23 @@ export default function Subscriptions() {
       </div>
 
       <PublishStatusNotice />
-      <p className="text-sm text-gray-400">Enabled lists sync and publish routing changes automatically. Status refreshes every 15 seconds.</p>
+      {(subs.length > 0 || search || state !== 'all') && (
+        <div className="filter-strip sub-filters">
+          <label><span className="label">Find subscriptions</span>
+            <input className="input" type="search" placeholder="Name, exit or URL" value={search}
+              onChange={event => setSearch(event.target.value)} />
+          </label>
+          <label><span className="label">Status</span>
+            <select className="select" value={state} onChange={event => setState(event.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="enabled">Enabled</option>
+              <option value="disabled">Disabled</option>
+              <option value="failed">Last sync failed</option>
+            </select>
+          </label>
+          <span className="help" role="status">{visible.length} of {subs.length} · Updates every 15s</span>
+        </div>
+      )}
       {error && <div role="alert" className="card border-red-800 text-red-300 text-sm">
         Could not refresh subscriptions: {getApiError(error)}
         <button className="btn-secondary ml-3" onClick={() => void refetch()}>Retry</button>
@@ -112,11 +163,15 @@ export default function Subscriptions() {
         </div>
       ) : (
         <div className="space-y-3">
-          {subs.map(sub => (
+          {!visible.length && <div className="card text-center">No matching lists.
+            <button className="btn-ghost" onClick={() => { setState('all'); setSearch('') }}>Clear filters</button>
+          </div>}
+          {visible.map(sub => (
             <SubCard
               key={sub.id}
               sub={sub}
-              syncing={syncing === sub.id}
+              syncing={syncing.includes(sub.id)}
+              busy={syncing.length > 0}
               onSync={() => handleSync(sub)}
               onEdit={() => setEditSub(sub)}
               onDelete={() => handleDelete(sub)}
@@ -143,9 +198,10 @@ export default function Subscriptions() {
 }
 
 function SubCard({
-  sub, syncing, onSync, onEdit, onDelete,
+  sub, busy, syncing, onSync, onEdit, onDelete,
 }: {
   sub: Subscription
+  busy: boolean
   syncing: boolean
   onSync: () => void
   onEdit: () => void
@@ -158,8 +214,8 @@ function SubCard({
     : <Clock size={11} className="text-gray-500" />
 
   return (
-    <div className="card hover:border-gray-700/80 transition-colors">
-      <div className="flex items-start justify-between gap-4">
+    <div className="card source-row">
+      <div className="source-body">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="font-semibold text-white">{sub.name}</span>
@@ -190,7 +246,7 @@ function SubCard({
             {sub.last_sync_at && (
               <span className="flex items-center gap-1">
                 {syncIcon}
-                Last sync: {new Date(sub.last_sync_at).toLocaleString()}
+                Last sync {sub.last_sync_status} · {new Date(sub.last_sync_at).toLocaleString()}
               </span>
             )}
           </div>
@@ -205,19 +261,19 @@ function SubCard({
         <div className="flex items-center gap-1 flex-shrink-0">
           <button
             className="btn-secondary text-xs"
-            disabled={syncing}
+            disabled={busy || !sub.enabled}
             onClick={onSync}
-            title="Sync now"
+            title="Sync now" aria-label={`Sync ${sub.name}`}
           >
             <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} />
             {syncing ? 'Syncing...' : 'Sync'}
           </button>
-          <button className="btn-ghost p-1.5" onClick={onEdit} title="Edit">
+          <button className="btn-ghost p-1.5" onClick={onEdit} disabled={syncing} title="Edit" aria-label={`Edit ${sub.name}`}>
             <Pencil size={13} />
           </button>
           <button
             className="btn-ghost p-1.5 text-red-500 hover:text-red-400 hover:bg-red-950/30"
-            onClick={onDelete}
+            onClick={onDelete} disabled={syncing} aria-label={`Delete ${sub.name}`}
             title="Delete"
           >
             <Trash2 size={13} />

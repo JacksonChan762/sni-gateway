@@ -24,11 +24,11 @@ type CountryFilter struct {
 }
 
 type Settings struct {
-	Enabled                  bool             `json:"enabled"`
-	ManualIPAllowlistEnabled *bool            `json:"manual_ip_allowlist_enabled,omitempty"`
-	Manual                   []ManualEntry    `json:"manual_ip_allowlist"`
-	CountryFilter            CountryFilter    `json:"country_filter"`
-	AllowedCountries         []string         `json:"allowed_countries"`
+	Enabled                  bool          `json:"enabled"`
+	ManualIPAllowlistEnabled *bool         `json:"manual_ip_allowlist_enabled,omitempty"`
+	Manual                   []ManualEntry `json:"manual_ip_allowlist"`
+	CountryFilter            CountryFilter `json:"country_filter"`
+	AllowedCountries         []string      `json:"allowed_countries"`
 }
 
 // Policies saved before the toggle was added already enforce their manual entries.

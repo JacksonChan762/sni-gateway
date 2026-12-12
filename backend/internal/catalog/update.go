@@ -73,11 +73,14 @@ func LoadCache(filename string) error {
 	return nil
 }
 
-func StartUpdater(ctx context.Context, filename string, interval time.Duration) {
+func StartUpdater(ctx context.Context, filename string, interval time.Duration) <-chan struct{} {
+	done := make(chan struct{})
 	if filename == "" || interval <= 0 {
-		return
+		close(done)
+		return done
 	}
 	go func() {
+		defer close(done)
 		client := &http.Client{Timeout: 90 * time.Second}
 		refresh := func() {
 			current, err := Load()
@@ -112,6 +115,7 @@ func StartUpdater(ctx context.Context, filename string, interval time.Duration) 
 			}
 		}
 	}()
+	return done
 }
 
 func fetchLatest(ctx context.Context, client *http.Client, currentCommit string) (*Snapshot, error) {

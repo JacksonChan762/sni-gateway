@@ -7,8 +7,8 @@ import (
 
 func TestOrderedGluetunEnvKeepsCustomKeys(t *testing.T) {
 	env := orderedGluetunEnv(map[string]string{
-		"VPN_SERVICE_PROVIDER": "custom",
-		"VPN_TYPE":             "wireguard",
+		"VPN_SERVICE_PROVIDER":  "custom",
+		"VPN_TYPE":              "wireguard",
 		"WIREGUARD_PRIVATE_KEY": "private",
 		"WIREGUARD_ENDPOINT_IP": "203.0.113.10",
 		"FIREWALL_INPUT_PORTS":  "10008",
@@ -25,18 +25,18 @@ func TestOrderedGluetunEnvKeepsCustomKeys(t *testing.T) {
 
 func TestBuildGluetunEnvMapOmitsBlankExtraEnv(t *testing.T) {
 	env := buildGluetunEnvMap(GluetunConfig{
-		Name:         "custom",
-		Protocol:     "wireguard",
-		Provider:     "custom",
-		RelayPort:    10008,
-		WireguardKey: "private",
+		Name:          "custom",
+		Protocol:      "wireguard",
+		Provider:      "custom",
+		RelayPort:     10008,
+		WireguardKey:  "private",
 		WireguardAddr: "10.64.222.21/32",
 		ExtraEnv: map[string]string{
-			"WIREGUARD_ENDPOINT_IP":                  "203.0.113.10",
-			"WIREGUARD_ENDPOINT_PORT":                "51820",
-			"WIREGUARD_PUBLIC_KEY":                   "public",
-			"WIREGUARD_PRESHARED_KEY":                "",
-			"WIREGUARD_MTU":                          "",
+			"WIREGUARD_ENDPOINT_IP":                   "203.0.113.10",
+			"WIREGUARD_ENDPOINT_PORT":                 "51820",
+			"WIREGUARD_PUBLIC_KEY":                    "public",
+			"WIREGUARD_PRESHARED_KEY":                 "",
+			"WIREGUARD_MTU":                           "",
 			"WIREGUARD_PERSISTENT_KEEPALIVE_INTERVAL": " ",
 		},
 	})

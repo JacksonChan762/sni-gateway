@@ -16,15 +16,31 @@ import (
 )
 
 type ExitManager struct {
-	operationMu sync.RWMutex
-	exitMu      sync.Mutex
-	exitLocks   map[uint]*sync.Mutex
-	docker      *docker.Client
+	invalidateProbe func(uint)
+	root            context.Context
+	refresh         sync.WaitGroup
+	operationMu     sync.RWMutex
+	exitMu          sync.Mutex
+	exitLocks       map[uint]*sync.Mutex
+	docker          *docker.Client
 }
 
 func NewExitManager(dockerClient *docker.Client) *ExitManager {
-	return &ExitManager{docker: dockerClient, exitLocks: make(map[uint]*sync.Mutex)}
+	return NewExitManagerContext(context.Background(), dockerClient)
 }
+
+func NewExitManagerContext(ctx context.Context, dockerClient *docker.Client) *ExitManager {
+	return &ExitManager{root: ctx, docker: dockerClient, exitLocks: make(map[uint]*sync.Mutex)}
+}
+
+func (em *ExitManager) operationContext() context.Context {
+	if em.root != nil {
+		return em.root
+	}
+	return context.Background()
+}
+
+func (em *ExitManager) Wait() { em.refresh.Wait() }
 
 // lockExit allows independent exits to run concurrently while StopAll stays exclusive.
 func (em *ExitManager) lockExit(id uint) func() {
@@ -39,6 +55,9 @@ func (em *ExitManager) lockExit(id uint) func() {
 func (em *ExitManager) lockExitOnly(id uint) func() {
 	lock := em.exitLock(id)
 	lock.Lock()
+	if em.invalidateProbe != nil {
+		em.invalidateProbe(id)
+	}
 	return lock.Unlock
 }
 
@@ -98,7 +117,7 @@ func (em *ExitManager) ReconcileAfterUpdate(before, after *models.Exit) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 3*time.Minute)
 	defer cancel()
 	em.logEvent(after.ID, "update", "started", "reconciling runtime")
 
@@ -151,7 +170,7 @@ func (em *ExitManager) createAndStart(exit *models.Exit) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 3*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "create", "started", "")
 
@@ -211,7 +230,8 @@ func (em *ExitManager) createAndStart(exit *models.Exit) error {
 	em.updateStatus(exit, "running")
 	em.logEvent(exit.ID, "create", "success", "containers created")
 
-	go em.refreshPublicIP(exit.ID, exit.Name)
+	id, name := exit.ID, exit.Name
+	em.refresh.Go(func() { em.refreshPublicIP(id, name) })
 
 	return nil
 }
@@ -228,7 +248,7 @@ func (em *ExitManager) start(exit *models.Exit) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 2*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "start", "started", "")
 
@@ -303,7 +323,7 @@ func (em *ExitManager) start(exit *models.Exit) error {
 
 func (em *ExitManager) Stop(exit *models.Exit) error {
 	defer em.lockExit(exit.ID)()
-	return em.stopWithContext(context.Background(), exit)
+	return em.stopWithContext(em.operationContext(), exit)
 }
 
 func (em *ExitManager) restart(exit *models.Exit) error {
@@ -318,7 +338,7 @@ func (em *ExitManager) restart(exit *models.Exit) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 2*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "restart", "started", "")
 
@@ -402,6 +422,9 @@ func (em *ExitManager) RestartEnabledExits() error {
 
 	failures := make([]string, 0)
 	for i := range exits {
+		if err := em.operationContext().Err(); err != nil {
+			return err
+		}
 		exit := exits[i]
 		unlock := em.lockExitOnly(exit.ID)
 		var current models.Exit
@@ -429,7 +452,7 @@ func (em *ExitManager) delete(exit *models.Exit) error {
 		if err := em.ensureDockerAvailable(); err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(em.operationContext(), 45*time.Second)
 		defer cancel()
 		return em.removeProviderContainers(ctx, exit.Name)
 	}
@@ -438,7 +461,7 @@ func (em *ExitManager) delete(exit *models.Exit) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 2*time.Minute)
 	defer cancel()
 	em.logEvent(exit.ID, "delete", "started", "")
 
@@ -463,7 +486,7 @@ func (em *ExitManager) GetStatus(exit *models.Exit) (string, string, error) {
 		return "unavailable", "", err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 10*time.Second)
 	defer cancel()
 
 	gStatus, err := em.docker.GetContainerStatus(ctx, "gluetun-"+exit.Name)
@@ -511,7 +534,7 @@ func (em *ExitManager) GetLogs(exit *models.Exit, tail int) (string, error) {
 		return "", err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 15*time.Second)
 	defer cancel()
 	return em.docker.GetContainerLogs(ctx, "gluetun-"+exit.Name, tail)
 }
@@ -538,7 +561,7 @@ func (em *ExitManager) logEventContext(ctx context.Context, exitID uint, action,
 }
 
 func (em *ExitManager) refreshPublicIP(exitID uint, exitName string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(em.operationContext(), 10*time.Second)
 	defer cancel()
 	ip, err := em.docker.GetPublicIP(ctx, exitName)
 	if err != nil {

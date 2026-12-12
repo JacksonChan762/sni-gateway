@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"gorm.io/gorm/clause"
 	"sni-gateway/internal/db"
 	"sni-gateway/internal/models"
 	"sni-gateway/internal/services"
@@ -86,20 +88,16 @@ func (h *SubscriptionHandler) Create(c *fiber.Ctx) error {
 		Enabled:         enabled,
 		IntervalMinutes: interval,
 	}
-	if err := db.DB.Create(&sub).Error; err != nil {
+	if err := createEnabled(&sub, &sub.ID, &sub.Enabled); err != nil {
 		return err
 	}
 	h.generator.InvalidatePending()
+	var syncErr error
 	if sub.Enabled {
 		h.manager.Schedule(sub)
-		if err := h.manager.SyncSubscription(sub.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-		}
+		syncErr = h.manager.SyncAfterEdit(sub.ID)
 	}
-	if err := db.DB.Preload("Exit", publicExit).First(&sub, sub.ID).Error; err != nil {
-		return err
-	}
-	return c.Status(201).JSON(sub)
+	return savedSubscription(c, 201, sub, syncErr)
 }
 
 func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
@@ -146,33 +144,54 @@ func (h *SubscriptionHandler) Update(c *fiber.Ctx) error {
 		sub.IntervalMinutes = req.IntervalMinutes
 	}
 
-	if err := db.DB.Save(&sub).Error; err != nil {
+	// Update only settings so a concurrent sync cannot lose its status, and
+	// delete disabled rules in the same transaction as the subscription edit.
+	if err := db.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&sub).Select("Name", "URL", "ExitID", "Enabled", "IntervalMinutes", "UpdatedAt").Updates(&sub)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		if !sub.Enabled {
+			return tx.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	h.generator.InvalidatePending()
 
+	var syncErr error
 	if sub.Enabled {
 		h.manager.Schedule(sub)
-		if err := h.manager.SyncSubscription(sub.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-		}
+		syncErr = h.manager.SyncAfterEdit(sub.ID)
 	} else {
 		h.manager.Unschedule(sub.ID)
-		if err := db.DB.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error; err != nil {
-			return err
-		}
-		h.generator.InvalidatePending()
 		if h.generator != nil {
-			if _, err := h.generator.Apply(); err != nil {
-				return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+			if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
+				return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "publish", "code": "publish_failed", "error": "Subscription change saved. Publish routes to retry activation."})
 			}
 		}
 	}
 
-	if err := db.DB.Preload("Exit", publicExit).First(&sub, sub.ID).Error; err != nil {
-		return err
+	return savedSubscription(c, 200, sub, syncErr)
+}
+
+// A failed initial download does not undo the committed settings. Keep the
+// resource identity even when reloading sync metadata is temporarily impossible.
+func savedSubscription(c *fiber.Ctx, status int, sub models.Subscription, syncErr error) error {
+	var current models.Subscription
+	if err := db.DB.Preload("Exit", publicExit).First(&current, sub.ID).Error; err == nil {
+		sub = current
+	} else {
+		sub.LastSyncStatus, sub.LastError = "failed", "Saved. Refresh to verify sync status."
 	}
-	return c.JSON(sub)
+	if syncErr != nil && sub.LastSyncStatus != "failed" {
+		sub.LastSyncStatus, sub.LastError = "failed", syncErr.Error()
+	}
+	return c.Status(status).JSON(sub)
 }
 
 func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
@@ -182,20 +201,22 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "not found"})
 	}
 
+	if err := db.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sub, sub.ID).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&sub).Error
+	}); err != nil {
+		return err
+	}
 	h.manager.Unschedule(sub.ID)
-
-	// Delete associated rules
-	if err := db.DB.Where("source = 'subscription' AND sub_id = ?", sub.ID).Delete(&models.Rule{}).Error; err != nil {
-		return err
-	}
 	h.generator.InvalidatePending()
-
-	if err := db.DB.Delete(&sub).Error; err != nil {
-		return err
-	}
 	if h.generator != nil {
-		if _, err := h.generator.Apply(); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		if err := services.PublishSubscription(h.generator, sub.ID); err != nil {
+			return c.Status(500).JSON(fiber.Map{"saved": true, "stage": "publish", "code": "publish_failed", "error": "Subscription change saved. Publish routes to retry activation."})
 		}
 	}
 	return c.JSON(fiber.Map{"message": "deleted"})
@@ -203,7 +224,14 @@ func (h *SubscriptionHandler) Delete(c *fiber.Ctx) error {
 
 func (h *SubscriptionHandler) Sync(c *fiber.Ctx) error {
 	id, _ := strconv.Atoi(c.Params("id"))
-	if err := h.manager.SyncSubscription(uint(id)); err != nil {
+	if id <= 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid subscription ID"})
+	}
+	if err := h.manager.SyncConfirmed(uint(id), c.Get("X-Confirm-Subscription-SHA256")); err != nil {
+		var review *services.SyncReview
+		if errors.As(err, &review) {
+			return c.Status(409).JSON(fiber.Map{"error": err.Error(), "sha256": review.Digest, "before": review.Before, "after": review.After})
+		}
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"message": "sync completed"})

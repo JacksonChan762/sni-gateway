@@ -1,8 +1,12 @@
 package api
 
 import (
+	"errors"
+	"path"
+	"strings"
 	"time"
 
+	"sni-gateway/internal/catalogcache"
 	"sni-gateway/internal/config"
 	"sni-gateway/internal/gateway"
 	"sni-gateway/internal/services"
@@ -11,9 +15,12 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/valyala/fasthttp"
 )
 
 type Server struct {
+	catalog *catalogcache.Cache
+	monitor *services.ExitMonitor
 	app     *fiber.App
 	exits   *ExitHandler
 	rules   *RuleHandler
@@ -28,7 +35,12 @@ type Server struct {
 func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *services.SubscriptionManager, cfgGen services.Publisher, ingress *gateway.Server, access *AccessHandler) *Server {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			status := fiber.StatusInternalServerError
+			var httpErr *fiber.Error
+			if errors.As(err, &httpErr) {
+				status = httpErr.Code
+			}
+			return c.Status(status).JSON(fiber.Map{
 				"error": err.Error(),
 			})
 		},
@@ -38,12 +50,13 @@ func NewServer(cfg *config.Config, exitMgr *services.ExitManager, subMgr *servic
 	app.Use(logger.New())
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: "*",
-		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
+		AllowHeaders: "Origin, Content-Type, Accept, Authorization, X-Confirm-Subscription-SHA256",
 		AllowMethods: "GET,POST,PUT,DELETE,OPTIONS",
 	}))
 
 	s := &Server{
 		app:     app,
+		catalog: catalogcache.New(nil),
 		exits:   NewExitHandler(exitMgr, cfgGen),
 		rules:   NewRuleHandler(cfgGen),
 		subs:    NewSubscriptionHandler(subMgr, cfgGen),
@@ -79,6 +92,7 @@ func (s *Server) registerRoutes() {
 
 	// Stats
 	api.Get("/stats", s.dashboardStats)
+	api.Get("/metrics", s.metrics)
 	if s.access != nil {
 		s.access.register(api)
 	}
@@ -103,9 +117,9 @@ func (s *Server) registerRoutes() {
 	api.Post("/subscriptions/:id/sync", s.subs.Sync)
 
 	// Exits
-	api.Get("/providers", listVPNProviders)
-	api.Get("/providers/locations", listVPNLocations)
-	api.Get("/providers/servers", searchVPNServers)
+	api.Get("/providers", s.cacheCatalog("providers", listVPNProviders))
+	api.Get("/providers/locations", s.cacheCatalog("locations", listVPNLocations))
+	api.Get("/providers/servers", s.cacheCatalog("servers", searchVPNServers))
 	api.Get("/exits", s.exits.List)
 	api.Post("/exits", s.exits.Create)
 	api.Post("/exits/stop-all", s.exits.StopAll)
@@ -125,11 +139,28 @@ func (s *Server) registerRoutes() {
 	api.Post("/publish/validate", s.publish.Validate)
 	api.Post("/publish/apply", s.publish.Apply)
 	api.Post("/publish/rollback", s.publish.Rollback)
+	api.Get("/publish/revisions", s.publish.Revisions)
 	api.Get("/publish/history", s.publish.History)
 
-	// Static files for frontend (must be last)
-	s.app.Static("/", "./public")
+	// Fiber v2's Static rewrites a file URL with a trailing slash. fasthttp
+	// treats that as a directory, so serve the normalized URL unchanged.
+	public := &fasthttp.FS{Root: "public", IndexNames: []string{"index.html"}}
+	servePublic := public.NewRequestHandler()
 	s.app.Get("/*", func(c *fiber.Ctx) error {
+		p := c.Path()
+		if p == "/api" || strings.HasPrefix(p, "/api/") {
+			return fiber.ErrNotFound
+		}
+		// Only client-side navigation may fall back to the HTML shell.
+		// A missing module must remain a 404, never a successful HTML page.
+		if p == "/assets" || strings.HasPrefix(p, "/assets/") || path.Ext(p) != "" {
+			if p == "/index.html" {
+				c.Set(fiber.HeaderCacheControl, "no-store")
+			}
+			servePublic(c.Context())
+			return nil
+		}
+		c.Set(fiber.HeaderCacheControl, "no-store")
 		return c.SendFile("./public/index.html")
 	})
 }

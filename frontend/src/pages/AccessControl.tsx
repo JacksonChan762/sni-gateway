@@ -43,7 +43,7 @@ function AccessHealth({ status }: { status: AccessStatus }) {
         <h2 id="access-health" className="text-base font-semibold text-white">Ingress decisions</h2>
         <p className="mt-1 text-sm text-gray-400">Since the gateway last started.</p>
       </div>
-      <dl className="grid grid-cols-2 gap-3">
+      <dl className="decision-counts">
         <div className="rounded-xl border border-gray-800 bg-gray-950/50 px-4 py-3">
           <dt className="text-xs text-gray-400">Allowed</dt>
           <dd className="mt-1 text-2xl font-semibold text-emerald-300 tabular-nums">{status.counts.allowed.toLocaleString()}</dd>
@@ -169,6 +169,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
   }
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!dirty || outdated || missingSource || save.isPending) return
     if (draft.enabled === false && live.mode === 'protected' && !await confirm({
       title: 'Disable public ingress enforcement?',
       message: 'Anyone who can reach the gateway will be able to use its published routes.',
@@ -195,7 +196,7 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
   }
 
   return (<>
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} className="policy-editor space-y-4">
       {draft.enabled && !hasManualEntries && !hasCountryOnly && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
         This policy blocks all public forwarding. Add a trusted IP or explicitly enable country-only access.
       </p>}
@@ -260,7 +261,8 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
       </section>
       {outdated && <p role="alert" className="text-sm text-amber-300">The saved policy changed. Reload it before making another change.</p>}
       {save.error && <p role="alert" className="text-sm text-red-300">{getApiError(save.error)}</p>}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="save-bar">
+        <span className="help" role="status">{outdated ? 'Newer policy available' : dirty ? 'Unsaved changes' : 'Saved policy · Revision ' + revision}</span>
         <button className="btn-primary min-h-10" disabled={!dirty || outdated || missingSource || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save access control'}
         </button>
@@ -275,7 +277,15 @@ export default function AccessControl() {
   const { data, isPending, error, refetch, isFetching } = useQuery({ queryKey: accessStatusKey, queryFn: getAccessStatus, refetchInterval: 15_000 })
   return (
     <div className="space-y-4">
-      <h1 className="page-title">Access Control</h1>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Access control</h1>
+          <p className="page-subtitle">Choose who can use published routes and test the saved policy.</p>
+        </div>
+        <button className="btn-secondary" disabled={isFetching} onClick={() => void refetch()}>
+          {isFetching ? 'Refreshing…' : 'Refresh status'}
+        </button>
+      </div>
       {error && <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 text-sm text-red-300">
         {getApiError(error)}
         <button className="btn-secondary" disabled={isFetching} onClick={() => void refetch()}>Retry</button>
