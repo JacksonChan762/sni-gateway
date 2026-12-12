@@ -195,7 +195,7 @@ export default function Exits() {
                 <X size={16} />
               </button>
             </div>
-            <pre className="p-5 text-xs font-mono text-green-700 bg-black/60 overflow-auto flex-1 whitespace-pre-wrap break-all leading-relaxed">
+            <pre className="p-5 text-xs font-mono text-emerald-100 bg-slate-950 overflow-auto flex-1 whitespace-pre-wrap break-all leading-relaxed">
               {logModal.logs || '(no logs available)'}
             </pre>
           </div>

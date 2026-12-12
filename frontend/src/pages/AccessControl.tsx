@@ -87,10 +87,10 @@ function PreviewPolicy() {
     enforcement_disabled: 'Source enforcement is disabled.',
   }
   return (
-    <section className="card space-y-3" aria-labelledby="preview-access">
+    <section className="review policy-test" aria-labelledby="preview-access">
       <div>
-        <h2 id="preview-access" className="text-base font-semibold text-slate-950">Preview saved policy</h2>
-        <p className="mt-1 text-sm text-slate-600">Check a source IP. The gateway still requires a published destination rule.</p>
+        <h2 id="preview-access" className="text-base font-semibold text-slate-950">Can this IP connect?</h2>
+        <p className="mt-1 text-sm text-slate-600">Tests the saved source policy only. A published destination rule is still required.</p>
       </div>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); preview.mutate(ip.trim()) }}>
         <label className="min-w-[10rem] flex-1">
@@ -293,10 +293,10 @@ export default function AccessControl() {
       {isPending && <p role="status" className="text-sm text-slate-600">Loading access control…</p>}
       {data && <>
         <AccessBanner mode={data.mode} />
+        <PreviewPolicy key={data.revision} />
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
           <PolicyEditor live={data} />
           <div className="space-y-4">
-            <PreviewPolicy key={data.revision} />
             <AccessHealth status={data} />
           </div>
         </div>

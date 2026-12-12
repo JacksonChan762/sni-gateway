@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Activity, ArrowRight, Globe, ListFilter, RotateCcw, Rss, Shield, Upload } from 'lucide-react'
 import { getStats, getExits, getApiError, getAccessStatus, getPublishStatus, type Stats } from '../api/client'
+import { useExitActions } from './exits/useExitActions'
+import { useConfirm } from '../components/ConfirmModal'
 import RouteTest from '../components/RouteTest'
 import { AccessBanner, accessStatusKey } from './AccessControl'
 
@@ -30,28 +32,6 @@ function Capacity({ active, limit, rejected }: NonNullable<Stats['tls']>) {
   )
 }
 
-function ExitMap({ running, unhealthy, total }: { running: number; unhealthy: number; total: number }) {
-  const lanes = [
-    { label: 'Running', count: running, color: '#008368' },
-    { label: 'Unhealthy', count: unhealthy, color: '#cd660a' },
-    { label: 'Other', count: total - running - unhealthy, color: '#76869a' },
-  ]
-  return (
-    <div className="routing-map">
-      <div><h2>VPN exits</h2><strong>{total}</strong> configured</div>
-      <svg aria-hidden="true" viewBox="0 0 260 120" preserveAspectRatio="none">
-        {lanes.map(({ color, count }, i) => (
-          <path key={color} d={`M0 60 H20 C120 60 125 ${12 + 48*i} 230 ${12 + 48*i} H260`}
-            fill="none" stroke={color} strokeDasharray={count ? undefined : '3 5'}
-            strokeWidth={count ? 2 + 10*count/total : 1} opacity={count ? .75 : .4} />
-        ))}
-      </svg>
-      <ul>{lanes.map(({ color, count, label }) =>
-        <li key={color}><i style={{ background: color }} />{label}<b>{count}</b></li>)}</ul>
-    </div>
-  )
-}
-
 export default function Dashboard() {
   const [auto, setAuto] = useState(true)
   const [issuesOnly, setIssuesOnly] = useState(false)
@@ -69,7 +49,10 @@ export default function Dashboard() {
   const { data: exits, error: exitsError } = inventory
   const last = stats?.last_publish
   const unhealthy = exits?.filter(e => e.status === 'unhealthy') ?? []
-  const rows = issuesOnly ? unhealthy : exits
+  const [selected, select] = useState<number | null>(null)
+  const { handleCheckStatus, restartMut, runtimeBusy, startMut } = useExitActions(exits ?? [])
+  const { confirm, modal } = useConfirm()
+  const rows = issuesOnly ? unhealthy : exits?.slice().sort((a,b) => Number(b.status === 'unhealthy') - Number(a.status === 'unhealthy'))
   const counts = [
     { title: 'Running exits', value: stats?.running_exit_count, to: '/exits?status=running', Icon: Activity },
     { title: 'Enabled exits', value: stats?.exit_count, to: '/exits', Icon: Globe },
@@ -79,9 +62,10 @@ export default function Dashboard() {
 
   return (
     <div className="overview">
-      <div className="page-header">
+      {modal}
+      <div className="desk-head">
         <div>
-          <h1 className="page-title">Overview</h1>
+          <strong>Routing desk</strong>
           <p className="page-subtitle">{updated > 0 ? 'Data as of ' + new Date(updated).toLocaleTimeString()
             : busy ? 'Retrieving gateway status…' : 'Some data is unavailable'}</p>
         </div>
@@ -124,54 +108,54 @@ export default function Dashboard() {
       )}
 
 
-      <section className="telemetry" aria-label="Gateway statistics">
-        {exits && <ExitMap total={exits.length} unhealthy={unhealthy.length}
-          running={exits.filter(exit => exit.status === 'running').length} />}
-        {stats?.tls && stats.tls.limit > 0 && <Capacity {...stats.tls} />}
-      </section>
-      <div className="counts">
-          {counts.map(({ title, value, to, Icon }) => (
-            <Link key={to} to={to}><span><Icon size={16} />{title}</span>
-              <strong>{value?.toLocaleString() ?? '—'}</strong><ArrowRight size={15} />
-            </Link>
-          ))}
-      </div>
-      <div className="overview-grid">
-        <section className="card inventory" aria-labelledby="exit-list">
+      <RouteTest desk />
+      <div className="desk-body">
+        <section className="inventory">
           <div className="section-heading">
-            <h2 id="exit-list">Exit inventory</h2>
-            <Link to="/exits">Manage exits <ArrowRight size={14} /></Link>
-          </div>
-          <div className="inventory-tools">
-            <p className="help">Last recorded status</p>
-            {(unhealthy.length > 0 || issuesOnly) && <button aria-pressed={issuesOnly} onClick={() => setIssuesOnly(!issuesOnly)}>
-              {issuesOnly ? 'Show all exits' : `${unhealthy.length} unhealthy`}
+            <h2>Exit health</h2>
+            {(unhealthy.length > 0 || issuesOnly) && <button className="issue" aria-pressed={issuesOnly}
+              onClick={() => { setIssuesOnly(!issuesOnly); select(null) }}>
+              {issuesOnly ? 'Show all exits' : unhealthy.length + ' unhealthy'}
             </button>}
+            <Link to="/exits">Manage all ↗</Link>
           </div>
-          {!exits ? <p className="blank">{inventory.isLoading ? 'Loading exits…' : 'Exit status unavailable'}</p>
-            : !rows?.length ? <p className="blank">{issuesOnly ? 'No unhealthy exits' : <Link to="/exits">Add your first VPN exit</Link>}</p>
-            : <ul>{rows.map(exit => (
-              <li key={exit.id}>
-                <Link to={'/exits?q=' + encodeURIComponent(exit.name)}>
-                  <span className="node">{exit.name.slice(0, 2).toUpperCase()}</span>
-                  <div>
-                    <strong>{exit.name}</strong>
-                    <p>{[exit.provider, exit.protocol, exit.country, exit.city].filter(Boolean).join(' · ')}</p>
-                  </div>
+          {!exits ? <p>{inventory.isLoading ? 'Loading exits…' : 'Exit status unavailable'}</p>
+            : !rows?.length ? <p>{issuesOnly ? 'No unhealthy exits' : <Link to="/exits">Connect a VPN exit →</Link>}</p>
+            : <ul>{rows.map(exit => {
+              const open = selected === exit.id
+              const stopped = ['stopped', 'not_found'].includes(exit.status)
+              return <li key={exit.id}>
+                <button className="exit-line" aria-expanded={open} onClick={() => select(open ? null : exit.id)}>
+                  <span className={'signal ' + exit.status} />
+                  <span><strong>{exit.name}</strong><small>{[exit.country, exit.city, exit.protocol].filter(Boolean).join(' · ')}</small></span>
                   <code>{exit.public_ip || '—'}</code>
-                  <div className="exit-state">
-                    <span className={exit.status === 'running' ? 'badge-green' : exit.status === 'unhealthy' ? 'badge-yellow' : 'badge-gray'}>
-                      {exit.status.replace(/_/g, ' ')}
-                    </span>
-                    {!exit.enabled && <p>Disabled</p>}
-                  </div>
-                </Link>
+                  <span>{exit.status.replace(/_/g, ' ')}{!exit.enabled && ' · disabled'}</span>
+                  <span aria-hidden="true">{open ? '−' : '+'}</span>
+                </button>
+                {open && <div className="inline-actions">
+                  <button className="btn-secondary" disabled={runtimeBusy} onClick={() => void handleCheckStatus(exit)}>Check status</button>
+                  <button className="btn-secondary" disabled={runtimeBusy || !exit.enabled || !['sing-box','gluetun'].includes(exit.runtime)}
+                    onClick={async () => {
+                      if (stopped) startMut.mutate(exit.id)
+                      else if (await confirm({ title: 'Restart ' + exit.name + '?', message: 'This can interrupt active connections through this exit.', confirmText: 'Restart' })) {
+                        setIssuesOnly(false)
+                        restartMut.mutate(exit.id)
+                      }
+                    }}>{stopped ? 'Start' : 'Restart'}</button>
+                  <Link to={'/exits?q=' + encodeURIComponent(exit.name)}>Settings &amp; logs →</Link>
+                </div>}
               </li>
-            ))}</ul>}
+            })}</ul>}
         </section>
-        <div className="tools">
-          <RouteTest />
-          <section className="card records">
+        <aside>
+          {stats?.tls && stats.tls.limit > 0 && <Capacity {...stats.tls} />}
+          <div className="counts">
+            {counts.map(({ title, value, to, Icon }) => (
+              <Link key={to} to={to}><Icon size={16} />{title}<strong>{value?.toLocaleString() ?? '—'}</strong></Link>
+            ))}
+          </div>
+          <section className="records">
+
             <Link to="/publish"><Upload size={16} />Last publish <ArrowRight size={14} /></Link>
             {last?.id ? <div>
               <span className={last.status === 'failed' ? 'badge-red' : last.status === 'success' ? 'badge-green' : 'badge-gray'}>{last.status}</span>
@@ -185,7 +169,7 @@ export default function Dashboard() {
               {' · '}{policy.data.counts.allowed.toLocaleString()} allowed · {policy.data.counts.denied.toLocaleString()} denied
             </p>}
           </section>
-        </div>
+        </aside>
       </div>
     </div>
   )

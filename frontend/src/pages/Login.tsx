@@ -38,15 +38,6 @@ export default function Login({ onLogin }: LoginProps) {
   return (
     <main className="signin">
       <section aria-labelledby="login-heading">
-        <div className="signin-art" aria-hidden="true">
-          <svg viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice" fill="none">
-            {Array.from({ length: 35 }, (_, i) => (
-              <path key={i} d={`M-10 ${170+i*13} C260 ${170+i*13} 340 ${730-i*19} 610 ${730-i*19}`}
-                stroke={i === 17 ? '#ceff84' : '#fff'} opacity={i === 17 ? 1 : .52} strokeWidth={i === 17 ? 5 : 1.4} />
-            ))}
-          </svg>
-          <strong>Domain routing<br />&amp; access control</strong>
-        </div>
         <div className="signin-body">
           <header className="mb-7">
             <div className="brand"><img src="/favicon.svg" alt="" />SNI Gateway</div>

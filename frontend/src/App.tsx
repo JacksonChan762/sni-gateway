@@ -5,13 +5,13 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useState, useEffect, useRef } from 'react'
 import Dashboard from './pages/Dashboard'
+import Rules from './pages/Rules'
 import Login from './pages/Login'
 import AccessControl from './pages/AccessControl'
 import { ToastProvider } from './components/Toast'
 import { clearAuth, loadAuth, saveAuth, type AuthState } from './auth'
 
 const Exits = lazy(() => import('./pages/Exits'))
-const Rules = lazy(() => import('./pages/Rules'))
 const Subscriptions = lazy(() => import('./pages/Subscriptions'))
 const Publish = lazy(() => import('./pages/Publish'))
 
@@ -22,7 +22,7 @@ const queryClient = new QueryClient({
 })
 
 const navItems = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/', label: 'Desk', icon: LayoutDashboard, end: true },
   { to: '/exits', label: 'VPN exits', icon: Globe },
   { to: '/rules', label: 'Rules', icon: ListFilter },
   { to: '/subscriptions', label: 'Subscriptions', icon: Rss },
@@ -31,17 +31,13 @@ const navItems = [
 ]
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+  const routing = ['/rules', '/subscriptions', '/publish'].includes(useLocation().pathname)
   return <nav aria-label="Main navigation" className="gateway-nav">
-    {['Workspace', 'Routing', 'Administration'].map((group, index) => (
-      <div key={group}>
-        <h2>{group}</h2>
-        {navItems.filter(item => (item.end ? 0 : ['/publish', '/access-control'].includes(item.to) ? 2 : 1) === index)
-          .map(({ to, label, icon: Icon, end }) =>
-            <NavLink key={to} to={to} end={end} onClick={onNavigate}>
-              <Icon size={18} aria-hidden="true" />{label}
-            </NavLink>)}
-      </div>
-    ))}
+    {navItems.filter(item => onNavigate || !['/subscriptions', '/publish'].includes(item.to)).map(({ to, label, icon: Icon, end }) =>
+      <NavLink key={to} to={to} end={end} onClick={onNavigate}
+        className={({ isActive }) => isActive || (!onNavigate && to === '/rules' && routing) ? 'active' : ''}>
+        <Icon size={17} />{!onNavigate && to === '/rules' ? 'Routing' : label}
+      </NavLink>)}
   </nav>
 }
 
@@ -106,6 +102,7 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
             <Search size={16} /><span>Find page</span><kbd>⌘ / Ctrl K</kbd>
           </button>
           <Navigation />
+          <Link className="release-link" to="/publish"><Upload size={15} />Publish</Link>
           <div className="account">
             <b aria-hidden="true">{username.slice(0, 1).toUpperCase()}</b>
             <span title={username}>{username}</span>
@@ -143,6 +140,11 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
       </dialog>
       <main id="main-content" ref={main} tabIndex={-1}>
         <div className="rail content">
+          {['/rules', '/subscriptions', '/publish'].includes(pathname) && <nav aria-label="Routing" className="subnav">
+            <NavLink to="/rules">Manual rules</NavLink>
+            <NavLink to="/subscriptions">Subscriptions</NavLink>
+            <NavLink to="/publish">Review &amp; publish</NavLink>
+          </nav>}
           <Suspense fallback={<p role="status">Loading {pageName ?? 'page'}…</p>}>
             <Routes>
               <Route path="/" element={<Dashboard />} />

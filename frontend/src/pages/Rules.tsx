@@ -14,7 +14,7 @@ import PublishStatusNotice from '../components/PublishStatusNotice'
 type RuleFormType = Rule['type'] | 'auto'
 type FolderFilter = number | 'all' | 'unfiled'
 type RuleFormValues = Pick<Rule, 'pattern' | 'type' | 'exit_id' | 'folder_id' | 'priority' | 'enabled'>
-type RuleSubmission = Partial<RuleFormValues> | { rules: RuleFormValues[] }
+export type RuleSubmission = Partial<RuleFormValues> | { rules: RuleFormValues[] }
 
 export default function Rules() {
   const qc = useQueryClient()
@@ -415,9 +415,10 @@ function FolderForm({ folder, onClose, onSubmit, loading, error }: {
   )
 }
 
-function RuleFormModal({
-  rule, exits, folders, defaultFolder, onClose, onSubmit, loading, error,
+export function RuleFormModal({
+  initialPattern = '', rule, exits, folders, defaultFolder, onClose, onSubmit, loading, error,
 }: {
+  initialPattern?: string
   rule: Rule | null
   exits: Exit[]
   folders: RuleFolder[]
@@ -428,8 +429,8 @@ function RuleFormModal({
   error?: string
 }) {
   const [form, setForm] = useState({
-    pattern: rule?.pattern ?? '',
-    type: (rule?.type ?? 'auto') as RuleFormType,
+    pattern: rule?.pattern ?? initialPattern,
+    type: (rule?.type ?? (initialPattern ? 'exact' : 'auto')) as RuleFormType,
     exit_id: rule?.exit_id ?? null,
     folder_id: rule ? rule.folder_id ?? null : defaultFolder,
     priority: rule?.priority ?? 100,
