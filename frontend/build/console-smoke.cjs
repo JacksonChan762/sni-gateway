@@ -17,9 +17,6 @@ const rule = { id: 1, pattern: 'example.com', type: 'suffix', exit_id: 1, exit: 
 const fixtures = {
   '/stats': { rule_count: 172, sub_count: 1, running_exit_count: 2, exit_count: 4, last_publish: last,
     tls: { active: 316, limit: 1024, rejected: 0 } },
-  '/publish/preview': { config: 'example.com → Tokyo' },
-  '/publish/validate': { valid: true },
-  '/exits/3/status': exits[2],
   '/publish/status': { pending: false },
   '/exits': exits,
   '/rules': { total: 1, rules: [rule] },
@@ -77,7 +74,7 @@ async function check() {
           if (!header) return route.fulfill({ status: 409, json: { sha256: digest, before: 100, after: 3 } })
           return route.fulfill({ json: { message: 'sync completed' } })
         }
-        if (!Object.hasOwn(fixtures, key) || (request.method() !== 'GET' && !['/rules/test', '/publish/preview', '/publish/validate'].includes(key))) {
+        if (!Object.hasOwn(fixtures, key) || (request.method() !== 'GET' && key !== '/rules/test')) {
           errors.push(request.method() + ' ' + key)
           return route.abort()
         }
@@ -95,6 +92,7 @@ async function check() {
       for (const [name, path, ready] of pages) {
         await page.goto(origin + path)
         await page.locator(ready).first().waitFor()
+        if (width === 1366 || width === 320) await page.screenshot({ path: 'preview-' + name + width + '.jpg', quality: 75 })
         assert.equal(await page.evaluate(() => [document.documentElement, document.querySelector('main')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), true, name + ' overflow at ' + width)
         if (width !== 320) await page.screenshot({ path: 'screenshots/' + name + '-' + width + '.png' })
@@ -108,23 +106,25 @@ async function check() {
           await page.keyboard.press('Control+k')
           await page.getByLabel('Search pages').fill('rules')
           await page.locator('.picker a').getByText('Rules').waitFor()
+          await page.keyboard.press('ArrowDown')
+          await page.locator('.picker a:focus').waitFor()
           await page.keyboard.press('Escape')
+          await page.locator('.routing-map').getByRole('button', { name: /Running/ }).click()
+          await page.getByText('Show all exits').waitFor()
+          assert.equal(await page.locator('.inventory li').count(), 2)
+          await page.getByText('Show all exits').click()
           await page.getByRole('button', { name: '1 unhealthy' }).click()
           await page.getByText('Show all exits').waitFor()
           assert.equal(await page.locator('.inventory li').count(), 1)
-          await page.locator('.exit-line').click()
-          await page.getByRole('button', { name: 'Check status' }).click()
-          await page.getByRole('button', { name: 'Restart' }).click()
-          await page.getByRole('dialog').getByText('Cancel').click()
           await page.locator('#route-host').fill('example.com')
-          await page.getByRole('button', { name: 'Trace route', exact: true }).click()
+          await page.getByRole('button', { name: 'Test', exact: true }).click()
           await page.locator('.match').getByText(/Tokyo/).waitFor()
           await page.getByText('Edit matching rule').click()
           await page.locator('dialog[open] select').filter({ hasText: 'Hong Kong' }).selectOption('2')
           await page.getByRole('button', { name: 'Update Rule' }).click()
           await page.locator('.match').getByText('Hong Kong').waitFor()
           await page.locator('#route-host').fill('new.example.net')
-          await page.getByRole('button', { name: 'Trace route' }).click()
+          await page.getByRole('button', { name: 'Test' }).click()
           await page.getByText('Create exact rule').click()
           assert.equal(await page.getByRole('dialog').locator('textarea').inputValue(), 'new.example.net')
           await page.getByRole('dialog').getByText('Cancel').click()
@@ -142,7 +142,6 @@ async function check() {
           await status.getByRole('button', { name: /All statuses/, pressed: true }).waitFor()
           assert.equal(await page.locator('article').count(), exits.length)
           for (const label of ['New Exit', 'Logs']) {
-            if (label === 'Logs') await page.getByRole('button', { name: 'More', exact: true }).first().click()
             await page.getByRole('button', { name: label, exact: true }).first().click()
             await page.locator('dialog[open]').waitFor()
             await page.keyboard.press('Escape')
@@ -167,10 +166,7 @@ async function check() {
           await page.getByText('Restore selected revision').click()
           await page.getByRole('dialog').getByText(/abcd1234/).waitFor()
           await page.getByRole('dialog').getByText('Cancel').click()
-          const publish = page.getByRole('button', { name: 'Publish routes', exact: true })
-          assert.equal(await publish.isDisabled(), true)
-          await page.getByText('Preview & check').click()
-          await publish.click()
+          await page.getByText('3. Publish routes').click()
           await page.getByRole('dialog').getByText('Cancel').click()
         } else if (name === 'access') {
           await page.getByText('Add address').click()

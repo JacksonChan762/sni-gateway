@@ -25,9 +25,7 @@ export default function Subscriptions() {
   const [syncing, setSyncing] = useState<number[]>([])
   const [search, setSearch] = useState('')
   const [state, setState] = useState('all')
-  const visible = subs.slice().sort((a, b) =>
-    Number(b.last_sync_status === 'failed') - Number(a.last_sync_status === 'failed')
-  ).filter(sub => {
+  const visible = subs.filter(sub => {
     const text = [sub.name, sub.exit?.name, sub.url].join(' ').toLowerCase()
     return text.includes(search.trim().toLowerCase()) && (state === 'all' ||
       (state === 'failed' ? sub.last_sync_status === 'failed' : sub.enabled === (state === 'enabled')))
@@ -215,7 +213,7 @@ function SubCard({
     : <Clock size={11} className="text-slate-600" />
 
   return (
-    <div className="card source-row" data-failed={sub.last_sync_status === 'failed'}>
+    <div className="card source-row">
       <div className="source-body">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">

@@ -77,7 +77,7 @@ export default function Publish() {
 
   const handleApply = async () => {
     const ok = await confirm({
-      title: 'Publish all saved routes?',
+      title: 'Apply Configuration',
       message: 'Publish the saved routes to the SNI gateway? New connections will use the updated routes immediately.',
       confirmText: 'Publish Routes',
     })
@@ -122,9 +122,29 @@ export default function Publish() {
     }
   }
 
-  const review = async () => {
-    await Promise.all([handlePreview(), handleValidate()])
-  }
+  const actionCards = [
+    {
+      label: '1. Preview routes',
+      desc: 'See the configuration that saved rules will generate',
+      icon: Eye,
+      onClick: handlePreview,
+      loading: previewLoading,
+    },
+    {
+      label: '2. Check saved rules',
+      desc: 'Confirm saved rules can generate a configuration',
+      icon: CheckCircle,
+      onClick: handleValidate,
+      loading: validateLoading,
+    },
+    {
+      label: '3. Publish routes',
+      desc: 'Activate saved routes for new connections',
+      icon: Upload,
+      onClick: handleApply,
+      loading: applyLoading,
+    },
+  ]
 
   return (
     <div className="space-y-6">
@@ -148,18 +168,30 @@ export default function Publish() {
         </div>
       ) : null}
 
-      <section className="review">
-        <div>
-          <h2>Review saved changes</h2>
-          <p>Generate a preview and check the saved rules together. Publishing applies all saved changes.</p>
-        </div>
-        <button className="btn-secondary" disabled={actionBusy} onClick={review}>
-          <Eye size={16} />{previewLoading || validateLoading ? 'Checking…' : 'Preview & check'}
-        </button>
-        <button className="btn-primary" disabled={actionBusy || !validationResult?.valid || preview === null} onClick={handleApply}>
-          <Upload size={16} />{applyLoading ? 'Publishing…' : 'Publish routes'}
-        </button>
-      </section>
+      {/* Action cards */}
+      <div className="publish-actions">
+        {actionCards.map(({ label, desc, icon: Icon, onClick, loading }) => (
+          <button
+            key={label}
+            className="publish-action"
+            onClick={onClick}
+            disabled={actionBusy}
+          >
+            <div className="step-icon">
+              {loading ? (
+                <svg className="animate-spin h-4 w-4 text-slate-600" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+              ) : (
+                <Icon size={18} aria-hidden="true" />
+              )}
+            </div>
+            <div><strong>{label}</strong><p>{desc}</p></div>
+          </button>
+        ))}
+      </div>
+
       {/* Validation result */}
       {validationResult && (
         <div className={`card flex items-start gap-3 ${

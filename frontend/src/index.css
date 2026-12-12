@@ -5,7 +5,7 @@
 @layer base {
   body {
     color-scheme: light;
-    accent-color: #12634f;
+    accent-color: #244fde;
     background: #f5f7fa;
     color: #142036;
     overflow-wrap: anywhere;
@@ -14,7 +14,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid #12634f;
+    outline: 2px solid #244fde;
     outline-offset: 3px;
   }
 
@@ -52,11 +52,11 @@
 
   .btn-primary {
     @apply btn text-white;
-    background-color: #12634f;
-    border: 1px solid #12634f;
+    background-color: #244fde;
+    border: 1px solid #2144ce;
   }
   .btn-primary:hover:not(:disabled) {
-    background-color: #103e33;
+    background-color: #153bbc;
   }
 
   .btn-danger {
@@ -69,7 +69,7 @@
     border-color: #c9d2df;
   }
   .btn-secondary:hover:not(:disabled) {
-    background: #ebf4ee;
+    background: #eff4ff;
   }
 
   .btn-ghost {

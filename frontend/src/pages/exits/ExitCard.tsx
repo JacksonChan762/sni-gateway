@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { Activity, Copy, Pencil, Play, RotateCcw, Shield, Square, Terminal, Trash2, Wifi } from 'lucide-react'
 import type { Exit } from '../../api/client'
 import type { ExitOperation } from './useExitActions'
@@ -26,10 +26,9 @@ export default function ExitCard({
   operation?: ExitOperation
 }) {
   const nameId = useId()
-  const [expanded, setExpanded] = useState(false)
   return (
     <article aria-labelledby={nameId} className="card exit-row">
-      <div className="exit-detail">
+      <div className="flex h-full flex-col justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3">
           <span className="node" aria-hidden="true">{exit.name.slice(0, 2).toUpperCase()}</span>
           <div className="min-w-0">
@@ -77,10 +76,7 @@ export default function ExitCard({
           <button disabled={busy || !exit.enabled || !['sing-box', 'gluetun'].includes(exit.runtime)} className="btn-secondary text-xs" onClick={onRestart}>
             <RotateCcw size={12} /> {operation === 'restart' ? 'Restarting…' : 'Restart'}
           </button>
-          <button className="btn-ghost text-xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Less' : 'More'}
-          </button>
-          {expanded && <div className="exit-extra">
+          <div className="exit-maintenance">
           <button className="btn-ghost text-xs" disabled={busy} onClick={onEdit}>
             <Pencil size={12} /> {operation === 'save' ? 'Saving…' : 'Edit'}
           </button>
@@ -96,7 +92,7 @@ export default function ExitCard({
           >
             <Trash2 size={12} /> {operation === 'delete' && 'Deleting…'}
           </button>
-          </div>}
+          </div>
         </div>
       </div>
     </article>
