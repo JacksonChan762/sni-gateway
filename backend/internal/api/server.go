@@ -2,6 +2,8 @@ package api
 
 import (
 	"errors"
+	"path"
+	"strings"
 	"time"
 
 	"sni-gateway/internal/catalogcache"
@@ -13,6 +15,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/valyala/fasthttp"
 )
 
 type Server struct {
@@ -139,9 +142,25 @@ func (s *Server) registerRoutes() {
 	api.Get("/publish/revisions", s.publish.Revisions)
 	api.Get("/publish/history", s.publish.History)
 
-	// Static files for frontend (must be last)
-	s.app.Static("/", "./public")
+	// Fiber v2's Static rewrites a file URL with a trailing slash. fasthttp
+	// treats that as a directory, so serve the normalized URL unchanged.
+	public := &fasthttp.FS{Root: "public", IndexNames: []string{"index.html"}}
+	servePublic := public.NewRequestHandler()
 	s.app.Get("/*", func(c *fiber.Ctx) error {
+		p := c.Path()
+		if p == "/api" || strings.HasPrefix(p, "/api/") {
+			return fiber.ErrNotFound
+		}
+		// Only client-side navigation may fall back to the HTML shell.
+		// A missing module must remain a 404, never a successful HTML page.
+		if p == "/assets" || strings.HasPrefix(p, "/assets/") || path.Ext(p) != "" {
+			if p == "/index.html" {
+				c.Set(fiber.HeaderCacheControl, "no-store")
+			}
+			servePublic(c.Context())
+			return nil
+		}
+		c.Set(fiber.HeaderCacheControl, "no-store")
 		return c.SendFile("./public/index.html")
 	})
 }
