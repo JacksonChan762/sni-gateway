@@ -92,7 +92,6 @@ async function check() {
       for (const [name, path, ready] of pages) {
         await page.goto(origin + path)
         await page.locator(ready).first().waitFor()
-        if (width === 1366 || width === 320) await page.screenshot({ path: 'preview-' + name + width + '.jpg', quality: 75 })
         assert.equal(await page.evaluate(() => [document.documentElement, document.querySelector('main')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), true, name + ' overflow at ' + width)
         if (width !== 320) await page.screenshot({ path: 'screenshots/' + name + '-' + width + '.png' })

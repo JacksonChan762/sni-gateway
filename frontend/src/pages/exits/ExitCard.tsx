@@ -77,21 +77,21 @@ export default function ExitCard({
             <RotateCcw size={12} /> {operation === 'restart' ? 'Restarting…' : 'Restart'}
           </button>
           <div className="exit-maintenance">
-          <button className="btn-ghost text-xs" disabled={busy} onClick={onEdit}>
-            <Pencil size={12} /> {operation === 'save' ? 'Saving…' : 'Edit'}
-          </button>
-          <button className="btn-ghost text-xs" disabled={busy || !['sing-box', 'gluetun'].includes(exit.runtime)} onClick={onCopy}>
-            <Copy size={12} /> {operation === 'copy' ? 'Copying…' : 'Copy'}
-          </button>
-          <button className="btn-ghost text-xs" onClick={onLogs}>
-            <Terminal size={12} /> Logs
-          </button>
-          <button
-            className="btn-ghost text-xs text-red-700 hover:text-red-700 hover:bg-red-50"
-            aria-label={`Delete ${exit.name}`} disabled={busy} onClick={onDelete}
-          >
-            <Trash2 size={12} /> {operation === 'delete' && 'Deleting…'}
-          </button>
+            <button className="btn-ghost text-xs" disabled={busy} onClick={onEdit}>
+              <Pencil size={12} /> {operation === 'save' ? 'Saving…' : 'Edit'}
+            </button>
+            <button className="btn-ghost text-xs" disabled={busy || !['sing-box', 'gluetun'].includes(exit.runtime)} onClick={onCopy}>
+              <Copy size={12} /> {operation === 'copy' ? 'Copying…' : 'Copy'}
+            </button>
+            <button className="btn-ghost text-xs" onClick={onLogs}>
+              <Terminal size={12} /> Logs
+            </button>
+            <button
+              className="btn-ghost text-xs text-red-700 hover:text-red-700 hover:bg-red-50"
+              aria-label={`Delete ${exit.name}`} disabled={busy} onClick={onDelete}
+            >
+              <Trash2 size={12} /> {operation === 'delete' && 'Deleting…'}
+            </button>
           </div>
         </div>
       </div>
