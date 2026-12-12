@@ -9,7 +9,7 @@ The gateway reads the TLS Server Name Indication (SNI), selects the published ro
 
 **Backend v2** uses the published `v2.0.0` image on Linux AMD64. You can also build locally. Both modes use the existing gateway and PostgreSQL services without Redis.
 
-[Install](#install) · [Configure routing](#configure-routing) · [Operations](docs/OPERATIONS.md) · [API](docs/API.md) · [Upgrades and rollback](docs/UPDATES.md) · [Cache design](docs/CACHE.md)
+[Console preview](docs/console/README.md) · [Install](#install) · [Configure routing](#configure-routing) · [Operations](docs/OPERATIONS.md) · [API](docs/API.md) · [Upgrades and rollback](docs/UPDATES.md) · [Cache design](docs/CACHE.md)
 
 ## Requirements
 

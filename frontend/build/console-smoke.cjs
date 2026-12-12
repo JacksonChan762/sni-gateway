@@ -79,7 +79,6 @@ async function check() {
       for (const [name, path, ready] of pages) {
         await page.goto(origin + path)
         await page.locator(ready).first().waitFor()
-        if (width === 1366 || width === 320) await page.screenshot({ path: 'preview-' + name + width + '.jpg', quality: 68 })
         assert.equal(await page.evaluate(() => [document.documentElement, document.querySelector('main')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), true, name + ' overflow at ' + width)
         if (width !== 320) await page.screenshot({ path: 'screenshots/' + name + '-' + width + '.png' })
@@ -108,8 +107,11 @@ async function check() {
         } else if (name === 'exits') {
           const status = page.getByRole('group', { name: 'Exit status' })
           await status.getByRole('button', { name: /Unhealthy/ }).click()
+          await status.getByRole('button', { name: /Unhealthy/, pressed: true }).waitFor()
           assert.equal(await page.locator('article').count(), 1)
           await status.getByRole('button', { name: /All statuses/ }).click()
+          await status.getByRole('button', { name: /All statuses/, pressed: true }).waitFor()
+          assert.equal(await page.locator('article').count(), exits.length)
           for (const label of ['New Exit', 'Logs']) {
             await page.getByRole('button', { name: label, exact: true }).first().click()
             await page.locator('dialog[open]').waitFor()
