@@ -4,23 +4,22 @@
 
 @layer base {
   body {
-    @apply bg-gray-950 text-gray-100;
-    color-scheme: dark;
-    accent-color: #6586ff;
-    background: #0b1322;
-    color: #edf4ff;
+    color-scheme: light;
+    accent-color: #244fde;
+    background: #f5f7fa;
+    color: #142036;
     overflow-wrap: anywhere;
     font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   :focus-visible {
-    outline: 2px solid #818cf8;
+    outline: 2px solid #244fde;
     outline-offset: 3px;
   }
 
   * {
-    @apply border-gray-800;
+    @apply border-slate-200;
   }
 
   ::-webkit-scrollbar {
@@ -31,18 +30,18 @@
     @apply bg-transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply bg-gray-700 rounded-full;
+    @apply bg-slate-300 rounded-full;
   }
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-gray-600;
+    @apply bg-slate-400;
   }
 }
 
 @layer components {
   .card {
     @apply border rounded-xl p-4 sm:p-5;
-    background-color: #121e30;
-    border-color: #263750;
+    background-color: white;
+    border-color: #dce2eb;
     min-width: 0;
   }
 
@@ -53,39 +52,39 @@
 
   .btn-primary {
     @apply btn text-white;
-    background-color: #405dd6;
-    border: 1px solid #617cef;
+    background-color: #244fde;
+    border: 1px solid #2144ce;
   }
   .btn-primary:hover:not(:disabled) {
-    background-color: #4b68e0;
+    background-color: #153bbc;
   }
 
   .btn-danger {
-    @apply btn bg-red-600 hover:bg-red-500 active:bg-red-700 text-white;
+    @apply btn bg-red-700 hover:bg-red-800 active:bg-red-700 text-white;
   }
 
   .btn-secondary {
-    @apply btn text-gray-100 border;
-    background: #1b2b42;
-    border-color: #364a65;
+    @apply btn text-slate-900 border;
+    background: white;
+    border-color: #c9d2df;
   }
   .btn-secondary:hover:not(:disabled) {
-    background: #293d59;
+    background: #eff4ff;
   }
 
   .btn-ghost {
-    @apply btn hover:bg-gray-800 text-gray-400 hover:text-gray-100;
+    @apply btn hover:bg-slate-100 text-slate-600 hover:text-slate-900;
   }
 
   .btn-success {
-    @apply btn bg-green-700 hover:bg-green-600 active:bg-green-800 text-white;
+    @apply btn bg-emerald-700 hover:bg-emerald-800 active:bg-green-800 text-white;
   }
 
   .input {
     min-width: 0;
-    background-color: #0d1829;
-    border-color: #3a4e69;
-    @apply w-full min-h-10 border rounded-lg px-3 py-2 text-sm text-gray-100
+    background-color: white;
+    border-color: #c1ccdb;
+    @apply w-full min-h-10 border rounded-lg px-3 py-2 text-sm text-slate-900
            placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-500/60
            transition-colors;
   }
@@ -95,7 +94,7 @@
   }
 
   .label {
-    @apply block text-xs font-medium text-gray-400 mb-1.5;
+    @apply block text-xs font-medium text-slate-600 mb-1.5;
   }
 
   .badge {
@@ -103,27 +102,27 @@
   }
 
   .badge-green {
-    @apply badge bg-green-900/60 text-green-300 border border-green-700/40;
+    @apply badge bg-green-50 text-green-700 border border-green-200;
   }
 
   .badge-red {
-    @apply badge bg-red-900/60 text-red-300 border border-red-700/40;
+    @apply badge bg-red-50 text-red-700 border border-red-200;
   }
 
   .badge-yellow {
-    @apply badge bg-yellow-900/60 text-yellow-300 border border-yellow-700/40;
+    @apply badge bg-yellow-50 text-yellow-700 border border-yellow-200;
   }
 
   .badge-gray {
-    @apply badge bg-gray-800 text-gray-400 border border-gray-700/40;
+    @apply badge bg-slate-100 text-slate-600 border border-slate-200;
   }
 
   .badge-blue {
-    @apply badge bg-blue-900/60 text-blue-300 border border-blue-700/40;
+    @apply badge bg-blue-50 text-blue-700 border border-blue-200;
   }
 
   .table-row-hover {
-    @apply hover:bg-gray-800/60 transition-colors;
+    @apply hover:bg-slate-100 transition-colors;
   }
 
   .status-dot {
@@ -144,10 +143,10 @@
     @apply flex flex-wrap gap-3 items-center justify-between mb-6;
   }
   .page-title {
-    @apply text-2xl sm:text-3xl font-semibold text-white tracking-tight;
+    @apply text-2xl sm:text-3xl font-semibold text-slate-950 tracking-tight;
   }
   .page-subtitle {
-    @apply text-sm leading-relaxed text-gray-400 mt-1.5;
+    @apply text-sm leading-relaxed text-slate-600 mt-1.5;
   }
 
   @media (pointer: coarse) {

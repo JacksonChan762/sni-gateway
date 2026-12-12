@@ -79,6 +79,7 @@ async function check() {
       for (const [name, path, ready] of pages) {
         await page.goto(origin + path)
         await page.locator(ready).first().waitFor()
+        if (width === 1366 || width === 320) await page.screenshot({ path: 'preview-' + name + width + '.jpg', quality: 68 })
         assert.equal(await page.evaluate(() => [document.documentElement, document.querySelector('main')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), true, name + ' overflow at ' + width)
         if (width !== 320) await page.screenshot({ path: 'screenshots/' + name + '-' + width + '.png' })
@@ -89,6 +90,10 @@ async function check() {
             localStorage.sni_expires_at = String(Date.now() + 600000)
           })
         } else if (name === 'overview') {
+          await page.keyboard.press('Control+k')
+          await page.getByLabel('Search pages').fill('rules')
+          await page.locator('.picker a').getByText('Rules').waitFor()
+          await page.keyboard.press('Escape')
           await page.getByRole('button', { name: '1 unhealthy' }).click()
           await page.getByText('Show all exits').waitFor()
           assert.equal(await page.locator('.inventory li').count(), 1)

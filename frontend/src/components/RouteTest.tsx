@@ -30,7 +30,7 @@ export default function RouteTest() {
           }} required />
         <button className="btn-primary" disabled={matchLoading || !host.trim()}>{matchLoading ? 'Testing…' : 'Test'}</button>
       </div>
-      {matchError && <p role="alert" className="text-sm text-red-400">{matchError}</p>}
+      {matchError && <p role="alert" className="text-sm text-red-700">{matchError}</p>}
       {match && <div role="status" className="match">
         <strong>{match.host}</strong>
         {match.matched ? <>

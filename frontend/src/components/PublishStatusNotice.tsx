@@ -11,7 +11,7 @@ export default function PublishStatusNotice() {
   })
 
   if (error) {
-    return <div className="card border-yellow-800/60 text-sm text-yellow-200" role="alert">
+    return <div className="card border-yellow-200 text-sm text-yellow-700" role="alert">
       <div className="flex items-start gap-2">
         <AlertCircle size={17} className="mt-0.5 flex-shrink-0" />
         <div>
@@ -23,12 +23,12 @@ export default function PublishStatusNotice() {
   }
   if (!data?.pending) return null
 
-  return <div className="card border-amber-700/50 bg-amber-950/20 flex flex-wrap items-center justify-between gap-3" role="status">
+  return <div className="card border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-3" role="status">
     <div className="flex items-start gap-3 min-w-0">
-      <AlertCircle size={18} className="text-amber-300 mt-0.5 flex-shrink-0" />
+      <AlertCircle size={18} className="text-amber-700 mt-0.5 flex-shrink-0" />
       <div>
-        <p className="text-sm font-medium text-amber-100">Saved routes are waiting to be published</p>
-        <p className="text-xs text-amber-200/70 mt-1">These saved changes are not active yet.</p>
+        <p className="text-sm font-medium text-amber-700">Saved routes are waiting to be published</p>
+        <p className="text-xs text-amber-700 mt-1">These saved changes are not active yet.</p>
       </div>
     </div>
     <Link to="/publish" className="btn-primary text-xs">Review and publish <ArrowRight size={13} /></Link>

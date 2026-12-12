@@ -156,12 +156,12 @@ export default function Publish() {
       </div>
 
       {statusError ? (
-        <div className="card border-yellow-800/60 text-yellow-200 text-sm" role="alert">
+        <div className="card border-yellow-200 text-yellow-700 text-sm" role="alert">
           Could not compare saved routes with the written configuration: {getApiError(statusError)}
           <button className="btn-secondary ml-3" onClick={() => void refetchStatus()}>Retry</button>
         </div>
       ) : publishStatus ? (
-        <div role="status" className={`card text-sm ${publishStatus.pending ? 'border-amber-700/50 bg-amber-950/20 text-amber-100' : 'border-green-800/50 bg-green-950/20 text-green-200'}`}>
+        <div role="status" className={`card text-sm ${publishStatus.pending ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-green-200 bg-green-50 text-green-700'}`}>
           {publishStatus.pending
             ? 'Saved routes differ from the active routes. Publish to apply them.'
             : 'Saved routes match the active routes.'}
@@ -179,7 +179,7 @@ export default function Publish() {
           >
             <div className="step-icon">
               {loading ? (
-                <svg className="animate-spin h-4 w-4 text-gray-400" viewBox="0 0 24 24" fill="none">
+                <svg className="animate-spin h-4 w-4 text-slate-600" viewBox="0 0 24 24" fill="none">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
@@ -196,27 +196,27 @@ export default function Publish() {
       {validationResult && (
         <div className={`card flex items-start gap-3 ${
           validationResult.valid
-            ? 'border-green-700/40 bg-green-950/20'
-            : 'border-red-700/40 bg-red-950/20'
+            ? 'border-green-200 bg-green-50'
+            : 'border-red-200 bg-red-50'
         }`}>
           {validationResult.valid ? (
-            <CheckCircle size={18} className="text-green-400 mt-0.5 flex-shrink-0" />
+            <CheckCircle size={18} className="text-green-700 mt-0.5 flex-shrink-0" />
           ) : (
-            <XCircle size={18} className="text-red-400 mt-0.5 flex-shrink-0" />
+            <XCircle size={18} className="text-red-700 mt-0.5 flex-shrink-0" />
           )}
           <div>
-            <div className={`text-sm font-medium ${validationResult.valid ? 'text-green-300' : 'text-red-300'}`}>
+            <div className={`text-sm font-medium ${validationResult.valid ? 'text-green-700' : 'text-red-700'}`}>
               {validationResult.valid ? 'Saved rules can generate a configuration' : 'Saved rules need attention'}
             </div>
-            {validationResult.valid && <p className="text-xs text-green-200/70 mt-1">Rules are checked again when you publish.</p>}
+            {validationResult.valid && <p className="text-xs text-green-700 mt-1">Rules are checked again when you publish.</p>}
             {validationResult.error && (
-              <pre className="text-xs text-red-400 mt-1.5 whitespace-pre-wrap font-mono bg-red-950/30 px-2 py-1.5 rounded-lg">
+              <pre className="text-xs text-red-700 mt-1.5 whitespace-pre-wrap font-mono bg-red-50 px-2 py-1.5 rounded-lg">
                 {validationResult.error}
               </pre>
             )}
           </div>
           <button
-            className="ml-auto text-gray-600 hover:text-gray-400 transition-colors flex-shrink-0"
+            className="ml-auto text-slate-500 hover:text-slate-600 transition-colors flex-shrink-0"
             onClick={() => setValidationResult(null)}
             title="Dismiss"
             aria-label="Dismiss validation result"
@@ -229,9 +229,9 @@ export default function Publish() {
       {/* Config preview */}
       {preview && (
         <div className="card p-0 overflow-hidden" role="region" aria-label="Generated configuration">
-          <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800">
-            <span className="text-sm font-medium text-gray-300 flex items-center gap-2">
-              <Eye size={14} className="text-indigo-400" />
+          <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
+            <span className="text-sm font-medium text-slate-700 flex items-center gap-2">
+              <Eye size={14} className="text-blue-700" />
               Generated configuration
             </span>
             <button
@@ -242,7 +242,7 @@ export default function Publish() {
               <XCircle size={14} />
             </button>
           </div>
-          <pre className="p-5 text-xs font-mono text-green-300 bg-black/40 overflow-auto max-h-96 whitespace-pre-wrap leading-relaxed">
+          <pre className="p-5 text-xs font-mono text-green-700 bg-black/40 overflow-auto max-h-96 whitespace-pre-wrap leading-relaxed">
             {preview}
           </pre>
         </div>
@@ -252,9 +252,9 @@ export default function Publish() {
 
       {/* History */}
       <div className="card p-0 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-2 px-5 py-4 border-b border-gray-800">
-          <History size={15} className="text-gray-500" />
-          <h2 className="text-sm font-semibold text-gray-300">Publish history</h2>
+        <div className="flex flex-wrap items-center gap-2 px-5 py-4 border-b border-slate-200">
+          <History size={15} className="text-slate-600" />
+          <h2 className="text-sm font-semibold text-slate-700">Publish history</h2>
           {history.length > 0 && (
             <span className="badge-gray">{history.length}</span>
           )}
@@ -276,27 +276,27 @@ export default function Publish() {
             <RotateCcw size={13} /> {rollbackLoading ? 'Restoring…' : revision ? 'Restore selected revision' : 'Restore previous configuration'}
           </button>
         </div>
-        {historyError && <div role="alert" className="px-5 py-3 border-b border-red-800 text-sm text-red-300">
+        {historyError && <div role="alert" className="px-5 py-3 border-b border-red-200 text-sm text-red-700">
           Could not load publish history: {getApiError(historyError)}
           <button className="underline ml-2" onClick={() => void refetchHistory()}>Retry</button>
           {history.length > 0 && <span className="ml-2">Showing earlier results.</span>}
         </div>}
         {histLoading ? (
-          <div className="px-5 py-8 text-center text-gray-600 text-sm">Loading history...</div>
+          <div className="px-5 py-8 text-center text-slate-500 text-sm">Loading history...</div>
         ) : historyError && history.length === 0 ? null : history.length === 0 ? (
           <div className="px-5 py-10 text-center">
-            <Clock size={24} className="mx-auto text-gray-700 mb-2" />
-            <p className="text-gray-500 text-sm">No publish history yet</p>
+            <Clock size={24} className="mx-auto text-slate-500 mb-2" />
+            <p className="text-slate-600 text-sm">No publish history yet</p>
           </div>
         ) : (
           <div role="region" aria-label="Publication history" tabIndex={0} className="overflow-x-auto">
             <table className="adaptive-table w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-800/80">
-                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Version</th>
-                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Status</th>
-                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Message</th>
-                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-gray-500">Time</th>
+                <tr className="border-b border-slate-200">
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-slate-600">Version</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-slate-600">Status</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-slate-600">Message</th>
+                  <th scope="col" className="px-5 py-3 text-left text-xs font-medium text-slate-600">Time</th>
                 </tr>
               </thead>
               <tbody>
@@ -318,23 +318,23 @@ function HistoryRow({ h }: { h: PublishHistory }) {
   const isRollback = h.status === 'rollback'
 
   return (
-    <tr className="border-b border-gray-800/40 last:border-0 table-row-hover">
-      <td data-label="Version" className="px-5 py-3 font-mono text-gray-400 text-xs">{h.version}</td>
+    <tr className="border-b border-slate-200 last:border-0 table-row-hover">
+      <td data-label="Version" className="px-5 py-3 font-mono text-slate-600 text-xs">{h.version}</td>
       <td data-label="Status" className="px-5 py-3">
         <div className="flex items-center gap-1.5">
-          {isSuccess && <CheckCircle size={13} className="text-green-400" />}
-          {isFailed && <XCircle size={13} className="text-red-400" />}
-          {isRollback && <RotateCcw size={13} className="text-yellow-400" />}
-          {!isSuccess && !isFailed && !isRollback && <Clock size={13} className="text-gray-500" />}
+          {isSuccess && <CheckCircle size={13} className="text-green-700" />}
+          {isFailed && <XCircle size={13} className="text-red-700" />}
+          {isRollback && <RotateCcw size={13} className="text-yellow-700" />}
+          {!isSuccess && !isFailed && !isRollback && <Clock size={13} className="text-slate-600" />}
           <span className={`text-xs font-medium ${
-            isSuccess ? 'text-green-400' : isFailed ? 'text-red-400' : isRollback ? 'text-yellow-400' : 'text-gray-400'
+            isSuccess ? 'text-green-700' : isFailed ? 'text-red-700' : isRollback ? 'text-yellow-700' : 'text-slate-600'
           }`}>
             {h.status}
           </span>
         </div>
       </td>
-      <td data-label="Message" className="px-5 py-3 text-gray-400 text-xs max-w-sm whitespace-pre-wrap break-words">{h.message}</td>
-      <td data-label="Time" className="px-5 py-3 text-gray-600 text-xs whitespace-nowrap">
+      <td data-label="Message" className="px-5 py-3 text-slate-600 text-xs max-w-sm whitespace-pre-wrap break-words">{h.message}</td>
+      <td data-label="Time" className="px-5 py-3 text-slate-500 text-xs whitespace-nowrap">
         {new Date(h.created_at).toLocaleString()}
       </td>
     </tr>

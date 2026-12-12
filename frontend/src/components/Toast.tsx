@@ -54,20 +54,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             role={t.type === 'error' ? 'alert' : 'status'}
             className={`flex items-start gap-3 px-4 py-3 rounded-xl shadow-2xl text-sm border animate-slide-in ${
               t.type === 'success'
-                ? 'bg-green-950 border-green-700/60 text-green-100'
+                ? 'bg-green-50 border-green-200 text-green-700'
                 : t.type === 'error'
-                ? 'bg-red-950 border-red-700/60 text-red-100'
-                : 'bg-gray-900 border-gray-700 text-gray-100'
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
             {t.type === 'success' && (
-              <CheckCircle size={16} className="text-green-400 mt-0.5 flex-shrink-0" />
+              <CheckCircle size={16} className="text-green-700 mt-0.5 flex-shrink-0" />
             )}
             {t.type === 'error' && (
-              <XCircle size={16} className="text-red-400 mt-0.5 flex-shrink-0" />
+              <XCircle size={16} className="text-red-700 mt-0.5 flex-shrink-0" />
             )}
             {t.type === 'info' && (
-              <AlertCircle size={16} className="text-blue-400 mt-0.5 flex-shrink-0" />
+              <AlertCircle size={16} className="text-blue-700 mt-0.5 flex-shrink-0" />
             )}
             <span className="min-w-0 flex-1 break-words leading-relaxed">{t.text}</span>
             <button

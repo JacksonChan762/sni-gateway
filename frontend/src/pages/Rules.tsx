@@ -175,12 +175,12 @@ export default function Rules() {
       </div>
 
       <PublishStatusNotice />
-      {error && <div role="alert" className="card border-red-800 text-red-300 text-sm">
+      {error && <div role="alert" className="card border-red-200 text-red-700 text-sm">
         Could not load rules: {getApiError(error)}
         <button className="btn-secondary ml-3" onClick={() => void refetch()}>Retry</button>
         {rules.length > 0 && <p className="mt-2">Showing the last received list.</p>}
       </div>}
-      {foldersQuery.isError && <div role="alert" className="card border-red-800 text-red-300 text-sm">
+      {foldersQuery.isError && <div role="alert" className="card border-red-200 text-red-700 text-sm">
         Could not load folders. {getApiError(foldersQuery.error)}
         <button className="btn-secondary ml-3" onClick={() => void foldersQuery.refetch()}>Retry folders</button>
       </div>}
@@ -201,7 +201,7 @@ export default function Rules() {
         <div className="min-w-48 flex-1">
           <label className="label" htmlFor="rule-search">Search rules</label>
           <div className="relative">
-            <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" />
             <input
               id="rule-search"
               className="input pl-8 text-sm"
@@ -216,7 +216,7 @@ export default function Rules() {
           <button className="btn-secondary" disabled={deleteFolder.isPending} onClick={() => openFolderEditor(selectedFolder)}>
             <Pencil size={13} aria-hidden="true" /> Rename folder
           </button>
-          <button className="btn-ghost text-red-400" disabled={deleteFolder.isPending} onClick={() => void handleDeleteFolder(selectedFolder)}>
+          <button className="btn-ghost text-red-700" disabled={deleteFolder.isPending} onClick={() => void handleDeleteFolder(selectedFolder)}>
             <Trash2 size={13} aria-hidden="true" /> {deleteFolder.isPending ? 'Deleting…' : 'Delete folder'}
           </button>
         </div>}
@@ -229,7 +229,7 @@ export default function Rules() {
 
       {isLoading || isPlaceholderData ? (
         <div className="card flex items-center justify-center py-16">
-          <div className="text-gray-500 text-sm flex items-center gap-2">
+          <div className="text-slate-600 text-sm flex items-center gap-2">
             <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
@@ -240,11 +240,11 @@ export default function Rules() {
       ) : error && rules.length === 0 ? null : total === 0 && querySearch === '' && folder === 'all' ? (
         <div className="card">
           <div className="empty-state">
-            <div className="w-14 h-14 rounded-2xl bg-gray-800 flex items-center justify-center mb-4">
-              <ListFilter size={24} className="text-gray-600" />
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mb-4">
+              <ListFilter size={24} className="text-slate-500" />
             </div>
-            <h3 className="text-gray-300 font-medium mb-1">No rules yet</h3>
-            <p className="text-gray-500 text-sm mb-4">Rules map domain patterns to VPN exits</p>
+            <h3 className="text-slate-700 font-medium mb-1">No rules yet</h3>
+            <p className="text-slate-600 text-sm mb-4">Rules map domain patterns to VPN exits</p>
             <button className="btn-primary" onClick={() => setShowForm(true)}>
               <Plus size={15} /> Add First Rule
             </button>
@@ -252,7 +252,7 @@ export default function Rules() {
         </div>
       ) : rules.length === 0 ? (
         <div className="card text-center py-10">
-          <p className="text-gray-400 text-sm">{querySearch ? 'No rules match your search' : 'No rules in this folder'}</p>
+          <p className="text-slate-600 text-sm">{querySearch ? 'No rules match your search' : 'No rules in this folder'}</p>
           {!querySearch && <button className="btn-primary mt-3" onClick={() => setShowForm(true)}>
             <Plus size={15} aria-hidden="true" /> New Rule
           </button>}
@@ -262,35 +262,35 @@ export default function Rules() {
           <div role="region" aria-label="Routing rules" tabIndex={0} className="overflow-x-auto">
             <table className="adaptive-table w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-800/80">
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Pattern</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Type</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Exit</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Folder</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Priority</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500">Status</th>
-                  <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500">Actions</th>
+                <tr className="border-b border-slate-200">
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-slate-600">Pattern</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-slate-600">Type</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-slate-600">Exit</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-slate-600">Folder</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-slate-600">Priority</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-slate-600">Status</th>
+                  <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-slate-600">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rules.map(rule => (
                   <tr
                     key={rule.id}
-                    className="border-b border-gray-800/40 last:border-0 table-row-hover"
+                    className="border-b border-slate-200 last:border-0 table-row-hover"
                   >
-                    <td data-label="Pattern" className="px-4 py-3 font-mono text-indigo-300 text-xs">{rule.pattern}</td>
+                    <td data-label="Pattern" className="px-4 py-3 font-mono text-blue-700 text-xs">{rule.pattern}</td>
                     <td data-label="Type" className="px-4 py-3">
                       <span className={rule.type === 'suffix' ? 'badge-blue' : 'badge-gray'}>
                         {rule.type === 'suffix' ? 'Suffix' : 'Exact'}
                       </span>
                     </td>
-                    <td data-label="Exit" className="px-4 py-3 text-gray-300 text-xs">
-                      {rule.exit?.name ?? <span className="text-gray-600">—</span>}
+                    <td data-label="Exit" className="px-4 py-3 text-slate-700 text-xs">
+                      {rule.exit?.name ?? <span className="text-slate-500">—</span>}
                     </td>
-                    <td data-label="Folder" className="px-4 py-3 text-xs text-gray-400 [overflow-wrap:anywhere]">
+                    <td data-label="Folder" className="px-4 py-3 text-xs text-slate-600 [overflow-wrap:anywhere]">
                       {rule.folder_id == null ? 'Unfiled' : folderNames.get(rule.folder_id) ?? '—'}
                     </td>
-                    <td data-label="Priority" className="px-4 py-3 text-gray-500 text-xs tabular-nums">{rule.priority}</td>
+                    <td data-label="Priority" className="px-4 py-3 text-slate-600 text-xs tabular-nums">{rule.priority}</td>
                     <td data-label="Status" className="px-4 py-3">
                       <span className={rule.enabled ? 'badge-green' : 'badge-gray'}>
                         {rule.enabled ? 'Enabled' : 'Disabled'}
@@ -307,7 +307,7 @@ export default function Rules() {
                           <Pencil size={13} />
                         </button>
                         <button
-                          className="btn-ghost p-1.5 text-red-500 hover:text-red-400 hover:bg-red-950/30"
+                          className="btn-ghost p-1.5 text-red-700 hover:text-red-700 hover:bg-red-50"
                           onClick={() => handleDelete(rule)}
                           title="Delete"
                           aria-label={`Delete ${rule.pattern}`}
@@ -321,7 +321,7 @@ export default function Rules() {
               </tbody>
             </table>
           </div>
-          <div className="pager flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs text-gray-400 border-t border-gray-800/50">
+          <div className="pager flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs text-slate-600 border-t border-slate-200">
             <span>Showing {(page - 1) * 50 + 1}–{Math.min(page * 50, total)} of {total} rules{isFetching ? ' · Updating…' : ''}</span>
             <div className="flex items-center gap-2">
               <button className="btn-secondary" disabled={page <= 1 || isFetching} onClick={() => setPage(page - 1)}>Previous</button>
@@ -379,15 +379,15 @@ function FolderForm({ folder, onClose, onSubmit, loading, error }: {
   }, [])
 
   return (
-    <dialog ref={dialog} className="w-11/12 max-w-sm rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70"
+    <dialog ref={dialog} className="w-11/12 max-w-sm rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/70"
       aria-labelledby={titleId} onClose={onClose} onCancel={event => { if (loading) event.preventDefault() }}>
       <form onSubmit={event => {
         event.preventDefault()
         const trimmed = name.trim()
         if (trimmed && !loading) onSubmit(trimmed)
       }}>
-        <div className="flex items-center justify-between border-b border-gray-800 px-5 py-4">
-          <h2 id={titleId} className="font-semibold text-white">{folder ? 'Rename folder' : 'New folder'}</h2>
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <h2 id={titleId} className="font-semibold text-slate-950">{folder ? 'Rename folder' : 'New folder'}</h2>
           <button type="button" className="btn-ghost p-1" aria-label="Close folder form"
             disabled={loading} onClick={() => dialog.current?.close()}><X size={16} /></button>
         </div>
@@ -395,9 +395,9 @@ function FolderForm({ folder, onClose, onSubmit, loading, error }: {
           <label className="label" htmlFor={nameId}>Folder name</label>
           <input ref={nameInput} id={nameId} className="input" value={name} required
             disabled={loading} onChange={event => setName(event.target.value)} />
-          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         </div>
-        <div className="flex justify-end gap-2 border-t border-gray-800 px-5 py-4">
+        <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
           <button type="button" className="btn-secondary" disabled={loading} onClick={() => dialog.current?.close()}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={loading || !name.trim()}>
             {loading ? 'Saving…' : folder ? 'Save name' : 'Create folder'}
@@ -477,10 +477,10 @@ function RuleFormModal({
 
   return (
     <dialog ref={dialog} aria-labelledby={titleId} onClose={onClose} onCancel={event => { if (loading) event.preventDefault() }}
-      className="w-11/12 max-w-md rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70">
+      className="w-11/12 max-w-md rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/70">
       <div className="flex max-h-[90dvh] flex-col">
-        <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-gray-800">
-          <h2 id={titleId} className="font-semibold text-white">{rule ? 'Edit Rule' : 'New Rule'}</h2>
+        <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-slate-200">
+          <h2 id={titleId} className="font-semibold text-slate-950">{rule ? 'Edit Rule' : 'New Rule'}</h2>
           <button className="btn-ghost p-1" aria-label="Close rule form" disabled={loading}
             onClick={() => dialog.current?.close()}><X size={16} /></button>
         </div>
@@ -512,11 +512,11 @@ function RuleFormModal({
               />
             )}
             <div className="flex items-center justify-between gap-3 mt-1">
-              <p className="text-xs text-gray-600">
+              <p className="text-xs text-slate-500">
                 Auto detects +. prefixes as suffix matches
               </p>
               {!rule && (
-                <span className="text-xs text-gray-500 tabular-nums">
+                <span className="text-xs text-slate-600 tabular-nums">
                   {patterns.length} {patterns.length === 1 ? 'rule' : 'rules'}
                 </span>
               )}
@@ -574,20 +574,20 @@ function RuleFormModal({
           </div>
           <label className="flex items-center gap-2 cursor-pointer select-none">
             <div
-              className={`relative w-9 h-5 rounded-full transition-colors ${form.enabled ? 'bg-indigo-600' : 'bg-gray-700'}`}
+              className={`relative w-9 h-5 rounded-full transition-colors ${form.enabled ? 'bg-indigo-600' : 'bg-slate-300'}`}
               onClick={() => set('enabled', !form.enabled)}
             >
               <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${form.enabled ? 'left-4' : 'left-0.5'}`} />
             </div>
-            <span className="text-sm text-gray-300">Enabled</span>
+            <span className="text-sm text-slate-700">Enabled</span>
           </label>
           {displayError && (
-            <div className="text-red-400 text-sm bg-red-950/40 border border-red-800/50 px-3 py-2.5 rounded-xl">
+            <div className="text-red-700 text-sm bg-red-50 border border-red-200 px-3 py-2.5 rounded-xl">
               {displayError}
             </div>
           )}
         </div>
-        <div className="flex shrink-0 justify-end gap-2 px-5 py-4 border-t border-gray-800">
+        <div className="flex shrink-0 justify-end gap-2 px-5 py-4 border-t border-slate-200">
           <button className="btn-secondary" disabled={loading} onClick={() => dialog.current?.close()}>Cancel</button>
           <button
             className="btn-primary"
