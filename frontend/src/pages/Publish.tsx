@@ -248,7 +248,7 @@ export default function Publish() {
         </div>
       )}
 
-      <RouteTest />
+      <div className="publish-test"><RouteTest /></div>
 
       {/* History */}
       <div className="card p-0 overflow-hidden">

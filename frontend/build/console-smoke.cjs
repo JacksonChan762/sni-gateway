@@ -106,6 +106,10 @@ async function check() {
             await page.keyboard.press('Escape')
           }
         } else if (name === 'exits') {
+          const status = page.getByRole('group', { name: 'Exit status' })
+          await status.getByRole('button', { name: /Unhealthy/ }).click()
+          assert.equal(await page.locator('article').count(), 1)
+          await status.getByRole('button', { name: /All statuses/ }).click()
           for (const label of ['New Exit', 'Logs']) {
             await page.getByRole('button', { name: label, exact: true }).first().click()
             await page.locator('dialog[open]').waitFor()
@@ -113,7 +117,7 @@ async function check() {
             await page.locator('dialog[open]').waitFor({ state: 'hidden' })
           }
         } else if (name === 'subscriptions') {
-          await page.locator('.sub-filters select').selectOption('failed')
+          await page.getByRole('button', { name: /Last sync failed/ }).click()
           await page.getByText('Clear filters').click()
           await page.locator('.source-row').waitFor()
           const sync = page.getByRole('button', { name: 'Sync Media routes' })

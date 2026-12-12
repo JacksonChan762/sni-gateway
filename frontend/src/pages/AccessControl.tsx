@@ -296,8 +296,8 @@ export default function AccessControl() {
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
           <PolicyEditor live={data} />
           <div className="space-y-4">
-            <AccessHealth status={data} />
             <PreviewPolicy key={data.revision} />
+            <AccessHealth status={data} />
           </div>
         </div>
       </>}

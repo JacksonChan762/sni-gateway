@@ -1,3 +1,4 @@
+import FilterBar from '../components/FilterBar'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -123,14 +124,12 @@ export default function Subscriptions() {
             <input className="input" type="search" placeholder="Name, exit or URL" value={search}
               onChange={event => setSearch(event.target.value)} />
           </label>
-          <label><span className="label">Status</span>
-            <select className="select" value={state} onChange={event => setState(event.target.value)}>
-              <option value="all">All statuses</option>
-              <option value="enabled">Enabled</option>
-              <option value="disabled">Disabled</option>
-              <option value="failed">Last sync failed</option>
-            </select>
-          </label>
+          <FilterBar label="Subscription status" value={state} onChange={setState} options={[
+            { value: 'all', label: 'All', count: subs.length },
+            { value: 'enabled', label: 'Enabled', count: subs.filter(sub => sub.enabled).length },
+            { value: 'disabled', label: 'Disabled', count: subs.filter(sub => !sub.enabled).length },
+            { value: 'failed', label: 'Last sync failed', count: subs.filter(sub => sub.last_sync_status === 'failed').length },
+          ]} />
           <span className="help" role="status">{visible.length} of {subs.length} · Updates every 15s</span>
         </div>
       )}

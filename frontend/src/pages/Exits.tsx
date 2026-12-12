@@ -1,3 +1,4 @@
+import FilterBar from '../components/FilterBar'
 import { useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -105,12 +106,10 @@ export default function Exits() {
                 onChange={event => updateFilter('q', event.target.value)} />
             </div>
           </div>
-          <div>
-            <label className="label" htmlFor="exit-status-filter">Status</label>
-            <select id="exit-status-filter" className="select" value={status} onChange={event => updateFilter('status', event.target.value)}>
-              {exitStatusFilters.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </div>
+          <FilterBar label="Exit status" value={status} onChange={value => updateFilter('status', value)}
+            options={exitStatusFilters.map(option => ({
+              ...option, count: exits.filter(exit => matchesExitStatus(exit, option.value)).length,
+            }))} />
           <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
             <p role="status" className="text-xs text-slate-600">
               {filtersActive ? `Showing ${visibleExits.length} of ${exits.length} exits` : `${exits.length} ${exits.length === 1 ? 'exit' : 'exits'}`}

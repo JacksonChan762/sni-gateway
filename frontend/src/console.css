@@ -135,18 +135,23 @@ dialog::backdrop { background: #101f3c66; }
   .overview, .telemetry, .overview-grid, .tools { gap: 12px; }
 }
 /* Controls for list management, publishing and policy changes */
-.filter-strip, .save-bar, .publish-actions, .exit-rows {
+.filter-strip, .save-bar, .publish-actions {
   border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
 }
 .filter-strip { padding: 16px 18px; }
-.exit-filters, .sub-filters { display: grid; align-items: end; gap: 14px; grid-template-columns: minmax(0,1fr) 190px auto; }
-.exit-filters > div:last-child { grid-column: auto; min-height: 40px; }
-.sub-filters > span { padding-block: 10px; }
-.exit-row.card { border: none; border-radius: 0; background: transparent; }
-.exit-row + .exit-row { border-top: 1px solid var(--line); }
+.exit-filters, .sub-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.exit-filters > div:first-child, .sub-filters > label { flex: 1 1 230px; min-width: 0; }
+.exit-filters > div:last-child, .sub-filters > span { width: 100%; }
+.filter-bar { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.filter-bar button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px;
+  font-weight: 500; border-radius: 8px; min-height: 40px; color: var(--subtle); }
+.filter-bar button:hover { background: #f4f7fa; }
+.filter-bar button[aria-pressed=true] { color: var(--link); background: var(--wash); }
+.filter-bar span { font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 650; }
+.exit-rows { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,420px),1fr)); gap: 16px; }
 .exit-actions, .source-body { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .source-body { gap: 18px; justify-content: space-between; }
-.exit-actions { justify-content: flex-end; max-width: 64%; }
+.exit-actions { border-top: 1px solid var(--line); padding-top: 14px; }
 .exit-actions button { padding-inline: 10px; }
 .exit-actions svg { flex-shrink: 0; }
 .exit-actions button:last-child { min-width: 40px; }
@@ -163,18 +168,20 @@ dialog input, dialog select { min-width: 0; }
 .publish-action:hover:not(:disabled) { background: var(--wash); }
 .publish-action:disabled { opacity: .6; cursor: wait; }
 .publish-action:last-child .step-icon { background: #405dd6; color: white; }
-.step-icon { flex: none; }
+.step-icon { flex: none; padding: 9px; background: var(--wash); color: var(--link); border-radius: 9px; }
+.publish-action p { font-size: 13px; color: var(--subtle); margin-top: 4px; }
+.publish-action strong, .route-test label { font-size: 15px; font-weight: 600; }
+@media (min-width: 900px) {
+  .publish-test .route-test { grid-template-columns: 1fr 1fr; align-items: center; }
+  .publish-test .route-test > div.flex { grid-column: 2; grid-row: 1/3; }
+  .publish-test :is(.match, [role=alert]) { grid-column: 1/-1; }
+}
 .decision-counts { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .decision-counts > div:last-child { grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between; }
 .decision-counts dd { overflow-wrap: anywhere; }
 .save-bar { padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; position: sticky; bottom: 10px; background: white; box-shadow: 0 8px 24px #172c4914; }
 .save-bar span { margin-right: auto; }
 .policy-editor :is(input, button) { scroll-margin-bottom: 130px; }
-@media (max-width: 1023px) {
-  .exit-actions { max-width: none; justify-content: flex-start; }
-  .exit-filters, .sub-filters { grid-template-columns: minmax(0,1fr) minmax(170px, 30%); gap: 10px; }
-  .exit-filters > div:last-child, .sub-filters > span { grid-column: 1/-1; padding-block: 0; min-height: 0; }
-}
 @media (max-width: 820px) {
   .publish-actions { grid-template-columns: 1fr; }
   .publish-action { padding: 16px; }
@@ -190,7 +197,7 @@ dialog input, dialog select { min-width: 0; }
   .pager > div { flex-wrap: wrap; justify-content: space-between; width: 100%; }
 }
 @media (max-width: 639px) {
-  .exit-filters, .sub-filters { grid-template-columns: minmax(0,1fr); }
+  .filter-bar button { padding-inline: 8px; }
   .source-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
   .source-body .truncate { max-width: 90%; }
   .filter-strip { padding: 14px; }

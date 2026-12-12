@@ -1,3 +1,4 @@
+import FilterBar from '../components/FilterBar'
 import { useEffect, useId, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -186,7 +187,13 @@ export default function Rules() {
       </div>}
 
       <div className="filter-strip flex flex-wrap items-end gap-3">
-        <div className="w-full sm:w-52">
+        {folders.length <= 6 ? (
+          <FilterBar<FolderFilter> label="Folder" value={folder} onChange={selectFolder} options={[
+            { value: 'all', label: 'All folders' },
+            { value: 'unfiled', label: 'Unfiled' },
+            ...folders.map(item => ({ value: item.id, label: item.name })),
+          ]} />
+        ) : <div className="w-full sm:w-52">
           <label className="label" htmlFor="rule-folder-filter">Folder</label>
           <select id="rule-folder-filter" className="select" value={folder}
             onChange={event => {
@@ -197,7 +204,7 @@ export default function Rules() {
             <option value="unfiled">Unfiled</option>
             {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </div>
+        </div>}
         <div className="min-w-48 flex-1">
           <label className="label" htmlFor="rule-search">Search rules</label>
           <div className="relative">

@@ -3,12 +3,6 @@ import { Activity, Copy, Pencil, Play, RotateCcw, Shield, Square, Terminal, Tras
 import type { Exit } from '../../api/client'
 import type { ExitOperation } from './useExitActions'
 
-function StatusDot({ status }: { status: string }) {
-  if (status === 'running') return <span className="status-dot-running" />
-  if (status === 'unhealthy') return <span className="status-dot-unhealthy" />
-  return <span className="status-dot-stopped" />
-}
-
 function StatusBadge({ status }: { status: string }) {
   if (status === 'running') return <span className="badge-green">Running</span>
   if (status === 'stopped') return <span className="badge-gray">Stopped</span>
@@ -34,11 +28,9 @@ export default function ExitCard({
   const nameId = useId()
   return (
     <article aria-labelledby={nameId} className="card exit-row">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex h-full flex-col justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="mt-1.5 shrink-0">
-            <StatusDot status={exit.status} />
-          </div>
+          <span className="node" aria-hidden="true">{exit.name.slice(0, 2).toUpperCase()}</span>
           <div className="min-w-0">
             <div className="mb-1 flex flex-wrap items-center gap-2">
               <h2 id={nameId} className="min-w-0 font-semibold text-slate-950 [overflow-wrap:anywhere]">{exit.name}</h2>
