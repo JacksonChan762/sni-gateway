@@ -13,7 +13,7 @@ const exits = ['Tokyo', 'Hong Kong', 'Amsterdam', 'Seattle'].map((name, i) => ({
   status: ['running', 'running', 'unhealthy', 'stopped'][i],
 }))
 const last = { id: 2, version: 'v042', status: 'success', message: 'Routes published', created_at: '2026-12-11T13:00:00Z' }
-const rule = { id: 1, pattern: 'example.com', type: 'suffix', exit: exits[0], enabled: true, priority: 10 }
+const rule = { id: 1, pattern: 'example.com', type: 'suffix', exit_id: 1, exit: exits[0], enabled: true, priority: 10 }
 const fixtures = {
   '/stats': { rule_count: 172, sub_count: 1, running_exit_count: 2, exit_count: 4, last_publish: last,
     tls: { active: 316, limit: 1024, rejected: 0 } },
@@ -61,6 +61,16 @@ async function check() {
       const path = url.pathname
       if (path.startsWith('/api/')) {
         const key = path.slice(4)
+        if (key === '/rules/test' && request.postDataJSON().host === 'new.example.net') {
+          return route.fulfill({ json: { matched: false, host: 'new.example.net' } })
+        }
+        if (key === '/rules/1' && request.method() === 'PUT') {
+          assert.equal(request.postDataJSON().exit_id, 2)
+          rule.exit_id = 2
+          rule.exit = exits[1]
+          fixtures['/rules/test'].exit = exits[1]
+          return route.fulfill({ json: rule })
+        }
         if (key === '/subscriptions/1/sync' && request.method() === 'POST') {
           const header = request.headers()['x-confirm-subscription-sha256']
           approvals.push(header)
@@ -78,11 +88,13 @@ async function check() {
       return route.fulfill({ path: file })
     })
     for (const width of [1366, 390, 320]) {
+      rule.exit_id = 1
+      rule.exit = exits[0]
+      fixtures['/rules/test'].exit = exits[0]
       await page.setViewportSize({ width, height: 960 })
       for (const [name, path, ready] of pages) {
         await page.goto(origin + path)
         await page.locator(ready).first().waitFor()
-        if (width === 1366 || width === 320) await page.screenshot({ path: 'preview-' + name + width + '.jpg', quality: 75 })
         assert.equal(await page.evaluate(() => [document.documentElement, document.querySelector('main')]
           .every(el => el.scrollWidth <= el.clientWidth + 1)), true, name + ' overflow at ' + width)
         if (width !== 320) await page.screenshot({ path: 'screenshots/' + name + '-' + width + '.png' })
@@ -107,9 +119,14 @@ async function check() {
           await page.locator('#route-host').fill('example.com')
           await page.getByRole('button', { name: 'Trace route', exact: true }).click()
           await page.locator('.match').getByText(/Tokyo/).waitFor()
-          await page.getByText('Edit matching rule').waitFor()
-          await page.screenshot({ path: 'preview-trace' + width + '.jpg', quality: 75 })
           await page.getByText('Edit matching rule').click()
+          await page.locator('dialog[open] select').filter({ hasText: 'Hong Kong' }).selectOption('2')
+          await page.getByRole('button', { name: 'Update Rule' }).click()
+          await page.locator('.match').getByText('Hong Kong').waitFor()
+          await page.locator('#route-host').fill('new.example.net')
+          await page.getByRole('button', { name: 'Trace route' }).click()
+          await page.getByText('Create exact rule').click()
+          assert.equal(await page.getByRole('dialog').locator('textarea').inputValue(), 'new.example.net')
           await page.getByRole('dialog').getByText('Cancel').click()
           if (width < 1050) {
             await page.getByLabel('Open navigation').click()
