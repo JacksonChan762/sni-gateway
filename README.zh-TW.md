@@ -7,7 +7,7 @@
 
 閘道讀取 TLS 的伺服器名稱指示（SNI），依已發布的規則選擇出口，再透過 VPN 轉送原始連線。TLS 連線維持在用戶端與目的網站之間，閘道不需要網站憑證或私鑰。
 
-**這份文件適用於 Backend v2 原始碼。** 預設 Compose 映像仍為 `v1.2.0`。若要試用新版，請選擇下方的原始碼建置。兩種方式的 Compose 服務均為後端與 PostgreSQL。今版無須 Redis。
+**Backend v2** 在 Linux AMD64 預設使用已發佈的 `v2.0.0` 映像，也可在本機建置。兩種方式均沿用後端和 PostgreSQL，無須 Redis。
 
 [安裝](#安裝) · [設定路由](#設定路由) · [維運手冊](docs/OPERATIONS.zh-TW.md) · [API](docs/API.md) · [升級與還原](docs/UPDATES.md) · [快取設計](docs/CACHE.md)
 
@@ -20,11 +20,19 @@
 
 ## 安裝
 
-在專案目錄選擇一種安裝方式。已有部署請先看[升級程序](docs/UPDATES.md#backend-v2-source-builds)，沿用原有專案名稱、資料卷和 `.env`。
+在專案目錄執行以下指令開啟互動選單。
+
+```bash
+./sni-gateway.sh
+```
+
+按 **1** 安裝或更新。首次安裝時，選單會在 AMD64 下載已發佈的映像，其他架構則在本機建置。已有部署會先辨識後端目前使用的映像。按 **2** 檢查更新、**4** 查看日誌、**5** 備份資料。確認操作時直接按 Enter 即可取消。
+
+按 **7** 切換到 Compose 指定的映像，按 **8** 改用原始碼建置。切換模式會重建後端，現有連線可能中斷。更多指令請參閱[選單及更新指南](docs/UPDATES.md#interactive-menu)。自動化排程可繼續使用以下指令。
 
 | 用途 | 首次安裝 | 後續更新 |
 | --- | --- | --- |
-| 本分支的 Backend v2 | `./sni-gateway.sh install --source-build` | `./sni-gateway.sh update --source-build --apply` |
+| 本機原始碼建置 | `./sni-gateway.sh install --source-build` | `./sni-gateway.sh update --source-build --apply` |
 | Compose 指定的發行版 | `./sni-gateway.sh install` | `./sni-gateway.sh update --apply` |
 
 原始碼模式由 Docker 建置前後端，主機無須另裝 Go 和 Node.js。發行版模式從 GHCR 拉取指定映像，可用 `SNI_GATEWAY_IMAGE` 指定私有鏡像或 digest。兩種模式都會準備 sing-box 並等待服務就緒。

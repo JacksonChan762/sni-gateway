@@ -185,7 +185,7 @@ update_stack() {
     echo "Update stopped: local branch has commits absent from upstream. Reconcile it manually." >&2
     exit 1
   }
-  echo "Installed source: $current"
+  echo "Local checkout:   $current"
   echo "Available source: $target"
   if [[ "$mode" == --check ]]; then
     if [[ "$current" == "$target" ]]; then
@@ -198,7 +198,7 @@ update_stack() {
   require_docker_compose
   state="$(git rev-parse --git-path sni-deployed-revision)"
   local image identity
-  image="$(docker compose config --images backend | LC_ALL=C sort)"
+  image="$(backend_image)"
   if [[ "$source_build" == true ]]; then
     echo "Build from source / 原始碼建置  $image"
   else
@@ -220,7 +220,7 @@ update_stack() {
   docker compose config --quiet
   if [[ "$interactive" == true && "$source_build" == false ]]; then
     local next_image
-    next_image="$(docker compose config --images backend | LC_ALL=C sort)"
+    next_image="$(backend_image)"
     if [[ "$next_image" != "$image" ]]; then
       echo "New image / 新映像  $next_image"
       confirm "Image changed. Deploy it? 映像已變更，繼續部署？" || {
@@ -235,7 +235,7 @@ update_stack() {
   [[ ! -f "$state" ]] || unlink "$state"
   docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180
   stop_legacy_exits
-  image="$(docker compose config --images backend | LC_ALL=C sort)"
+  image="$(backend_image)"
   printf '%s %s %s\n' "$target" "$source_build" "$image" > "$state.tmp"
   mv "$state.tmp" "$state"
   echo "Update complete: $target"
@@ -272,12 +272,34 @@ use_source() {
   export SNI_GATEWAY_IMAGE=sni-gateway-local:dev
 }
 
+# Some Compose versions include the database dependency in --images backend.
+# Compare exact image names, independent of output order or registry host.
+backend_image() {
+  local images database line selected=''
+  images="$(docker compose config --images backend)" || return 1
+  if [[ "$images" == *$'\n'* ]]; then
+    database="$(docker compose config --images postgres)" || return 1
+    while IFS= read -r line; do
+      [[ -n "$line" && "$line" != "$database" ]] || continue
+      if [[ -n "$selected" && "$line" != "$selected" ]]; then
+        echo "Multiple backend images found. Check Compose overrides." >&2
+        return 1
+      fi
+      selected="$line"
+    done <<< "$images"
+  else
+    selected="$images"
+  fi
+  [[ -n "$selected" ]] || { echo "Missing backend image in Compose." >&2; return 1; }
+  printf '%s\n' "$selected"
+}
+
 # Read the actual container image, even when a previous source build used
 # a one-command environment override. Never source .env or print secrets.
 read_deployment() {
   local id
   require_docker_compose
-  configured="$(docker compose config --images backend)"
+  configured="$(backend_image)"
   id="$(docker compose ps --all --quiet backend)"
   installed=''
   if [[ -n "$id" ]]; then

@@ -36,7 +36,12 @@ class UpdateTests(unittest.TestCase):
         fake = binaries / 'docker'
         fake.write_text('''#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
-if [[ "$*" == 'compose config --images backend' ]]; then echo "${SNI_GATEWAY_IMAGE:-example:v1}"; fi
+if [[ "$*" == 'compose config --images backend' ]]; then
+  if [[ "${INCLUDE_DB:-}" == first ]]; then echo postgres:16-alpine; fi
+  echo "${SNI_GATEWAY_IMAGE:-example:v1}"
+  if [[ "${INCLUDE_DB:-}" == last ]]; then echo postgres:16-alpine; fi
+fi
+if [[ "$*" == 'compose config --images postgres' ]]; then echo postgres:16-alpine; fi
 if [[ "$*" == 'compose ps -q backend' ]]; then echo old-container; fi
 if [[ "$*" == 'compose ps --all --quiet backend' && "${NEW_INSTALL:-}" != 1 ]]; then echo old-container; fi
 if [[ "$*" == 'inspect --format {{.Config.Image}} old-container' ]]; then echo "${RUNNING_IMAGE:-example:v1}"; fi
@@ -240,8 +245,19 @@ if [[ "$*" == *'up -d'* && "${FAIL_STEP:-}" == health ]]; then exit 1; fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('compose pull backend', self.log.read_text())
 
+    def test_backend_image_ignores_dependencies_in_either_order(self):
+        for position in ('first', 'last'):
+            self.env['INCLUDE_DB'] = position
+            result = self.cli('status')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('postgres:16-alpine', result.stdout)
+            self.assertIn('example:v1', result.stdout)
+            result = self.cli('update')
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_text().count('compose pull backend'), 1)
+
     def test_first_install_on_arm_uses_source_by_default(self):
-        self.env.update(NEW_INSTALL='1', ARCH='arm64', SNI_GATEWAY_IMAGE='ghcr.io/jacksonchan762/sni-gateway:v2.0.0')
+        self.env.update(NEW_INSTALL='1', INCLUDE_DB='first', ARCH='arm64', SNI_GATEWAY_IMAGE='ghcr.io/jacksonchan762/sni-gateway:v2.0.0')
         result = self.cli('menu', keys='1\ny\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('build --pull', self.log.read_text())
