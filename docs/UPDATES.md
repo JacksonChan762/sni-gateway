@@ -1,15 +1,38 @@
 # Application updates
 
+## Interactive menu
+
+Run `./sni-gateway.sh` in the original checkout. The menu shows the Git branch and commit, actual backend image, configured Compose image, admin address and container status. The Git commit describes the checkout and may differ from the running image. An empty confirmation cancels the operation. Use `0` to exit.
+
+| Key | Action | Direct command |
+| --- | --- | --- |
+| 1 | Quick install or update in the detected mode | `./sni-gateway.sh update` for an existing installation |
+| 2 | Check the tracked Git branch without restarting | `./sni-gateway.sh check` |
+| 3 | Refresh status | `./sni-gateway.sh status` |
+| 4 | Read 100 backend log lines | `./sni-gateway.sh logs` or `logs -f` to follow |
+| 5 | Create a private backup | `./sni-gateway.sh backup` |
+| 6 | Restart only the existing backend container | `./sni-gateway.sh restart` |
+| 7 | Use the release or custom image configured in Compose | `./sni-gateway.sh update --apply` |
+| 8 | Build the backend and console locally | `./sni-gateway.sh update --source-build --apply` |
+
+The menu asks before making changes. Direct commands run without prompting. With no terminal, an empty command prints help. Use `menu` to open it explicitly. Restart interrupts active connections and keeps the existing image and environment.
+
+Quick install selects a local build on non-AMD64 engines when using the supplied image. Keep the original Compose project, volumes and private `.env`. A bare `update` detects the local build tag or the configured release. If a one-off custom image differs from Compose, review the pin and choose a mode explicitly. The menu never edits existing credentials or switches Git branches.
+
+**Manual backup.** Pause edits and publication for a consistent copy. Keep both services running. The command saves a PostgreSQL dump, Git revision, local rollback image reference, `routes.tar` and a copy of `.env` when present under `backups/<run>/`. Protect that directory and copy it off the host. The image reference points to a local tag, so export the image separately for disaster recovery. Automatic updates take the smaller database and image-reference backup described below. A failed backup may leave partial files.
+
+## Explicit deployment modes
+
 Choose the image mode before updating. The Git revision determines which scripts and Compose definition are available. The selected Docker image determines which server and console you actually run.
 
 | Deployment | Update command | Expected image |
 | --- | --- | --- |
 | Source build of Backend v2 | `./sni-gateway.sh update --source-build --apply` | `sni-gateway-local:dev` |
-| Published release or private pin | `./sni-gateway.sh update --apply` | `SNI_GATEWAY_IMAGE` or the Compose default, currently `v1.2.0` |
+| Published release or private pin | `./sni-gateway.sh update --apply` | `SNI_GATEWAY_IMAGE` or the Compose default, currently `v2.0.0` |
 
 ## Backend v2 source builds
 
-Use this mode to evaluate the redesigned console and Backend v2 before a matching release image is published. A new installation from the reviewed checkout uses `./sni-gateway.sh install --source-build`. For a running stack, keep the original checkout, private `.env`, project name and volumes. Start from a trusted tracking branch that contains the new code, or follow the [branch switch](#switch-an-existing-deployment-to-another-branch) below.
+Use this mode to run unreleased changes or to build for another architecture. A new installation from the reviewed checkout uses `./sni-gateway.sh install --source-build`. For a running stack, keep the original checkout, private `.env`, project name and volumes. Start from a trusted tracking branch that contains the new code, or follow the [branch switch](#switch-an-existing-deployment-to-another-branch) below.
 
 1. Pause unattended release-mode updates. Record the current branch, commit and running image. The updater saves a PostgreSQL dump and a rollback image tag. Separately protect the contents of the `published_routes` volume and `.env`. Pause edits and publication while taking a consistent backup.
 2. Check the target revision. The source build uses the local tag for that command only.
@@ -29,7 +52,7 @@ curl --fail --silent --show-error http://127.0.0.1:8080/ready
 
 4. Confirm the local image tag, saved routes and access policy. Verify a [routed HTTPS connection](../README.md#verify-a-connection). The new periodic probes, automatic recovery, failover and retention are off by default. No Redis service, credentials or database migration for caching are required.
 
-Repeat `--source-build` on future updates. An unqualified Compose recreation or release-mode updater can switch the backend back to the pinned release. For configuration-only changes, use [the matching recreation command](OPERATIONS.md#apply-configuration-changes). The updater can skip deployment when the source revision, mode and image are unchanged.
+For subsequent updates use the menu or repeat `--source-build` in automation. An unqualified Compose recreation or release-mode updater can switch the backend back to the pinned release. For configuration-only changes, use [the matching recreation command](OPERATIONS.md#apply-configuration-changes). The updater can skip deployment when the source revision, mode and image are unchanged.
 
 ## Prepare a deployment
 
@@ -69,7 +92,7 @@ secure storage and periodically remove old backups according to your retention p
 
 The base Compose file contains an image reference and no build context. A normal install or update pulls the selected backend and uses `up --no-build`. A failed pull stops before recreation. Keep the original Compose project, volumes, IPv6 overrides and private credentials. Inspect your own override files for old backend build or image settings. Do not print resolved Compose configurations containing credentials in shared logs.
 
-The default release is `ghcr.io/jacksonchan762/sni-gateway:v1.2.0` (linux/amd64). It must be published and readable before installation. For a private mirror, authenticate on the host with Docker's credential mechanism. Add a full versioned reference or `registry.example/team/gateway@sha256:<64 hex digits>` as `SNI_GATEWAY_IMAGE` in the existing private `.env`. Select an image built from the matching release checkout, including its sing-box version. Never reuse a published version tag for a different image. Use a digest when registry tag immutability is unavailable.
+The default release is `ghcr.io/jacksonchan762/sni-gateway:v2.0.0` (linux/amd64). For a private mirror, authenticate on the host with Docker's credential mechanism. Add a full versioned reference or `registry.example/team/gateway@sha256:<64 hex digits>` as `SNI_GATEWAY_IMAGE` in the existing private `.env`. Select an image built from the matching release checkout, including its sing-box version. Never reuse a published version tag for a different image. Use a digest when registry tag immutability is unavailable.
 
 `update --check` checks Git only. Changing the pin and running `update --apply` also applies it when the source revision matches. A new main commit alone does not publish a backend. Use `install --source-build` or `update --source-build --apply` on a development host or another architecture. Specify this flag on each source-mode operation.
 
@@ -93,18 +116,18 @@ Set `backup_dir` to the actual directory. Keep unattended updates paused until t
 This procedure assumes an existing sing-box deployment with the `update` command
 in `sni-gateway.sh`. Start in the original checkout at the version currently deployed,
 with PostgreSQL running. Keep the same `.env` and Compose project name so Docker uses
-the existing volumes. The example targets the Backend v2 review branch while [PR #9](https://github.com/JacksonChan762/sni-gateway/pull/9) is open. If the branch has been merged and removed, use the reviewed main branch instead.
+the existing volumes. The example returns a merged feature checkout to `main`. An unrelated deleted remote branch no longer blocks the updater. If the tracked branch itself disappeared, choose its successor explicitly.
 
 Use a fresh local branch name at the currently deployed commit. If the local branch already exists, pick a different local name on the `git switch -c` line and keep the remote target unchanged. That gives the
 updater the correct old revision to record alongside the database backup.
 
 ```bash
-upgrade_branch=feature/gateway-console-redesign
+upgrade_branch=main
 test -z "$(git status --porcelain)" &&
 git remote set-branches --add origin "$upgrade_branch" &&
-git fetch origin &&
+git fetch origin "refs/heads/$upgrade_branch:refs/remotes/origin/$upgrade_branch" &&
 git merge-base --is-ancestor HEAD "origin/$upgrade_branch" &&
-git switch -c "$upgrade_branch" &&
+git switch -c gateway-main &&
 git branch --set-upstream-to="origin/$upgrade_branch" &&
 ./sni-gateway.sh update --check
 ```

@@ -7,7 +7,7 @@ Route HTTPS connections to different VPN exits by domain name. SNI Gateway uses 
 
 The gateway reads the TLS Server Name Indication (SNI), selects the published route, and forwards the original connection through the chosen VPN. TLS remains between the client and destination website; the gateway does not need the website's certificate or private key.
 
-**This guide covers the Backend v2 source tree.** Compose still defaults to `v1.2.0`. Choose the source build below to try this revision. Both modes use the existing gateway and PostgreSQL services. Neither requires Redis.
+**Backend v2** uses the published `v2.0.0` image on Linux AMD64. You can also build locally. Both modes use the existing gateway and PostgreSQL services without Redis.
 
 [Install](#install) · [Configure routing](#configure-routing) · [Operations](docs/OPERATIONS.md) · [API](docs/API.md) · [Upgrades and rollback](docs/UPDATES.md) · [Cache design](docs/CACHE.md)
 
@@ -20,11 +20,19 @@ The gateway reads the TLS Server Name Indication (SNI), selects the published ro
 
 ## Install
 
-Choose one mode in the repository checkout. For an existing deployment, follow the [upgrade procedure](docs/UPDATES.md#backend-v2-source-builds) and keep the project name, volumes and private `.env`.
+From the project directory, open the interactive menu.
+
+```bash
+./sni-gateway.sh
+```
+
+Choose **1** to install or update. On a fresh deployment the menu selects the published AMD64 image or a local build on other architectures. On an existing deployment it checks the running image first. Choose **2** to check for updates, **4** for logs or **5** to save a private backup. Press Enter to cancel at a confirmation prompt.
+
+For unattended use, select an explicit command. See the [menu and update guide](docs/UPDATES.md#interactive-menu) for image changes and recovery.
 
 | Goal | First install | Subsequent updates |
 | --- | --- | --- |
-| Backend v2 from this branch | `./sni-gateway.sh install --source-build` | `./sni-gateway.sh update --source-build --apply` |
+| Local source build | `./sni-gateway.sh install --source-build` | `./sni-gateway.sh update --source-build --apply` |
 | Compose release image | `./sni-gateway.sh install` | `./sni-gateway.sh update --apply` |
 
 Docker builds the UI and backend in source mode. Go and Node.js run inside the build containers. Release mode pulls the configured image from GHCR. Set `SNI_GATEWAY_IMAGE` for a private mirror or digest pin. Both modes prepare sing-box and wait for Compose readiness.
