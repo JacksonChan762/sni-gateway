@@ -13,7 +13,7 @@ const exits = ['Tokyo', 'Hong Kong', 'Amsterdam', 'Seattle'].map((name, i) => ({
   status: ['running', 'running', 'unhealthy', 'stopped'][i],
 }))
 const last = { id: 2, version: 'v042', status: 'success', message: 'Routes published', created_at: '2026-12-11T13:00:00Z' }
-const rule = { id: 1, pattern: 'example.com', type: 'suffix', exit: exits[0], enabled: true, priority: 10 }
+const rule = { id: 1, pattern: 'example.com', type: 'suffix', exit_id: 1, exit: exits[0], enabled: true, priority: 10 }
 const fixtures = {
   '/stats': { rule_count: 172, sub_count: 1, running_exit_count: 2, exit_count: 4, last_publish: last,
     tls: { active: 316, limit: 1024, rejected: 0 } },
@@ -58,6 +58,30 @@ async function check() {
       const path = url.pathname
       if (path.startsWith('/api/')) {
         const key = path.slice(4)
+        if (key === '/rules/test' && request.postDataJSON().host === 'new.example.net:443') {
+          return route.fulfill({ json: { matched: false, host: 'new.example.net' } })
+        }
+        if (key === '/rules/test' && request.postDataJSON().host === 'sub.example.com') {
+          return route.fulfill({ json: { ...fixtures['/rules/test'], host: 'sub.example.com',
+            rule: { ...rule, id: 1000 } } })
+        }
+        if (key === '/rules' && url.searchParams.get('q') === rule.pattern) {
+          assert.equal(url.searchParams.get('source'), 'manual')
+          const page = Number(url.searchParams.get('page'))
+          const limit = Number(url.searchParams.get('limit'))
+          // Higher-priority partial matches push the actual rule onto page two.
+          const rules = page === 1 ? Array.from({ length: limit }, (_, i) => ({
+            ...rule, id: i + 2, pattern: i + '.' + rule.pattern, priority: 20,
+          })) : page === 2 ? [rule] : []
+          return route.fulfill({ json: { page, limit, total: limit + 1, rules } })
+        }
+        if (key === '/rules/1' && request.method() === 'PUT') {
+          assert.equal(request.postDataJSON().exit_id, 2)
+          rule.exit_id = 2
+          rule.exit = exits[1]
+          fixtures['/rules/test'].exit = exits[1]
+          return route.fulfill({ json: rule })
+        }
         if (key === '/subscriptions/1/sync' && request.method() === 'POST') {
           const header = request.headers()['x-confirm-subscription-sha256']
           approvals.push(header)
@@ -75,6 +99,9 @@ async function check() {
       return route.fulfill({ path: file })
     })
     for (const width of [1366, 390, 320]) {
+      rule.exit_id = 1
+      rule.exit = exits[0]
+      fixtures['/rules/test'].exit = exits[0]
       await page.setViewportSize({ width, height: 960 })
       for (const [name, path, ready] of pages) {
         await page.goto(origin + path)
@@ -89,18 +116,48 @@ async function check() {
             localStorage.sni_expires_at = String(Date.now() + 600000)
           })
         } else if (name === 'overview') {
+          await page.keyboard.press('Control+k')
+          await page.getByLabel('Search pages').fill('rules')
+          await page.locator('.picker a').getByText('Rules').waitFor()
+          await page.keyboard.press('ArrowDown')
+          await page.locator('.picker a:focus').waitFor()
+          await page.keyboard.press('Escape')
+          await page.locator('.routing-map').getByRole('button', { name: /Running/ }).click()
+          await page.getByText('Show all exits').waitFor()
+          assert.equal(await page.locator('.inventory li').count(), 2)
+          await page.getByText('Show all exits').click()
           await page.getByRole('button', { name: '1 unhealthy' }).click()
           await page.getByText('Show all exits').waitFor()
           assert.equal(await page.locator('.inventory li').count(), 1)
           await page.locator('#route-host').fill('example.com')
           await page.getByRole('button', { name: 'Test', exact: true }).click()
           await page.locator('.match').getByText(/Tokyo/).waitFor()
+          await page.getByText('Edit matching rule').click()
+          await page.locator('dialog[open] select').filter({ hasText: 'Hong Kong' }).selectOption('2')
+          await page.getByRole('button', { name: 'Update Rule' }).click()
+          await page.locator('.match').getByText('Hong Kong').waitFor()
+          await page.locator('#route-host').fill('sub.example.com')
+          await page.getByRole('button', { name: 'Test', exact: true }).click()
+          await page.getByText('View subscriptions', { exact: true }).waitFor()
+          assert.equal(await page.getByText('Edit matching rule').count(), 0)
+          await page.locator('#route-host').fill('new.example.net:443')
+          await page.getByRole('button', { name: 'Test' }).click()
+          await page.getByText('Create exact rule').click()
+          assert.equal(await page.getByRole('dialog').locator('textarea').inputValue(), 'new.example.net')
+          await page.getByRole('dialog').getByText('Cancel').click()
           if (width < 1050) {
             await page.getByLabel('Open navigation').click()
             await page.locator('dialog[open] nav').waitFor()
             await page.keyboard.press('Escape')
           }
         } else if (name === 'exits') {
+          const status = page.getByRole('group', { name: 'Exit status' })
+          await status.getByRole('button', { name: /Unhealthy/ }).click()
+          await status.getByRole('button', { name: /Unhealthy/, pressed: true }).waitFor()
+          assert.equal(await page.locator('article').count(), 1)
+          await status.getByRole('button', { name: /All statuses/ }).click()
+          await status.getByRole('button', { name: /All statuses/, pressed: true }).waitFor()
+          assert.equal(await page.locator('article').count(), exits.length)
           for (const label of ['New Exit', 'Logs']) {
             await page.getByRole('button', { name: label, exact: true }).first().click()
             await page.locator('dialog[open]').waitFor()
@@ -108,7 +165,7 @@ async function check() {
             await page.locator('dialog[open]').waitFor({ state: 'hidden' })
           }
         } else if (name === 'subscriptions') {
-          await page.locator('.sub-filters select').selectOption('failed')
+          await page.getByRole('button', { name: /Last sync failed/ }).click()
           await page.getByText('Clear filters').click()
           await page.locator('.source-row').waitFor()
           const sync = page.getByRole('button', { name: 'Sync Media routes' })

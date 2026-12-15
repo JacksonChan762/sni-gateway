@@ -24,7 +24,7 @@ export function AccessBanner({ mode }: { mode: AccessStatus['mode'] }) {
   }
   return (
     <div role="status" className={'flex gap-3 rounded-xl border px-4 py-3 text-sm ' +
-      (mode === 'unprotected' ? 'border-red-800 bg-red-950/50 text-red-200' : 'border-amber-800 bg-amber-950/50 text-amber-200')}>
+      (mode === 'unprotected' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-700')}>
       <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
       <p>{mode === 'unprotected'
         ? 'Public ingress is unprotected. Anyone who can reach the gateway can use its published routes.'
@@ -40,34 +40,34 @@ function AccessHealth({ status }: { status: AccessStatus }) {
   return (
     <section className="card space-y-4" aria-labelledby="access-health">
       <div>
-        <h2 id="access-health" className="text-base font-semibold text-white">Ingress decisions</h2>
-        <p className="mt-1 text-sm text-gray-400">Since the gateway last started.</p>
+        <h2 id="access-health" className="text-base font-semibold text-slate-950">Ingress decisions</h2>
+        <p className="mt-1 text-sm text-slate-600">Since the gateway last started.</p>
       </div>
       <dl className="decision-counts">
-        <div className="rounded-xl border border-gray-800 bg-gray-950/50 px-4 py-3">
-          <dt className="text-xs text-gray-400">Allowed</dt>
-          <dd className="mt-1 text-2xl font-semibold text-emerald-300 tabular-nums">{status.counts.allowed.toLocaleString()}</dd>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <dt className="text-xs text-slate-600">Allowed</dt>
+          <dd className="mt-1 text-2xl font-semibold text-emerald-700 tabular-nums">{status.counts.allowed.toLocaleString()}</dd>
         </div>
-        <div className="rounded-xl border border-gray-800 bg-gray-950/50 px-4 py-3">
-          <dt className="text-xs text-gray-400">Denied</dt>
-          <dd className="mt-1 text-2xl font-semibold text-amber-300 tabular-nums">{status.counts.denied.toLocaleString()}</dd>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <dt className="text-xs text-slate-600">Denied</dt>
+          <dd className="mt-1 text-2xl font-semibold text-amber-700 tabular-nums">{status.counts.denied.toLocaleString()}</dd>
         </div>
         <div>
-          <dt className="text-xs text-gray-400">Exit connection failures</dt>
+          <dt className="text-xs text-slate-600">Exit connection failures</dt>
           <dd className="mt-1 text-2xl font-semibold tabular-nums">{status.counts.exit_dial_failures?.toLocaleString() ?? '—'}</dd>
         </div>
       </dl>
-      <div className="border-t border-gray-800 pt-4">
+      <div className="border-t border-slate-200 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-gray-200">Country database</h3>
+          <h3 className="text-sm font-medium text-slate-800">Country database</h3>
           <span className={status.geoip.state === 'ready' ? 'badge-green' : 'badge-yellow'}>{geoLabel}</span>
         </div>
-        {status.geoip.built_at && <p className="mt-2 text-sm text-gray-400">
+        {status.geoip.built_at && <p className="mt-2 text-sm text-slate-600">
           Built {new Date(status.geoip.built_at).toLocaleDateString()} · {Math.floor(status.geoip.age_seconds / 86400)} days old
         </p>}
-        <p className="mt-2 text-sm text-gray-400">Automatic download and updates: {status.geoip.auto_update ? 'On' : 'Off'}</p>
-        <p className="mt-2 text-xs text-gray-400">
-          IP geolocation by <a className="text-indigo-300 underline" href="https://db-ip.com/">DB-IP.com</a>
+        <p className="mt-2 text-sm text-slate-600">Automatic download and updates: {status.geoip.auto_update ? 'On' : 'Off'}</p>
+        <p className="mt-2 text-xs text-slate-600">
+          IP geolocation by <a className="text-blue-700 underline" href="https://db-ip.com/">DB-IP.com</a>
         </p>
       </div>
     </section>
@@ -89,8 +89,8 @@ function PreviewPolicy() {
   return (
     <section className="card space-y-3" aria-labelledby="preview-access">
       <div>
-        <h2 id="preview-access" className="text-base font-semibold text-white">Preview saved policy</h2>
-        <p className="mt-1 text-sm text-gray-400">Check a source IP. The gateway still requires a published destination rule.</p>
+        <h2 id="preview-access" className="text-base font-semibold text-slate-950">Preview saved policy</h2>
+        <p className="mt-1 text-sm text-slate-600">Check a source IP. The gateway still requires a published destination rule.</p>
       </div>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); preview.mutate(ip.trim()) }}>
         <label className="min-w-[10rem] flex-1">
@@ -100,8 +100,8 @@ function PreviewPolicy() {
         </label>
         <button className="btn-secondary min-h-10" disabled={!ip.trim() || preview.isPending}>Check</button>
       </form>
-      {preview.error && <p role="alert" className="text-sm text-red-300">{getApiError(preview.error)}</p>}
-      {preview.data && <p role="status" className="text-sm text-gray-300">
+      {preview.error && <p role="alert" className="text-sm text-red-700">{getApiError(preview.error)}</p>}
+      {preview.data && <p role="status" className="text-sm text-slate-700">
         <span className={preview.data.allowed ? 'badge-green mr-2' : 'badge-red mr-2'}>{preview.data.allowed ? 'Allowed' : 'Denied'}</span>
         {reasons[preview.data.reason] ?? 'Invalid source IP.'}{' '}
         {preview.data.country && <span>Country: {countryName(preview.data.country)} ({preview.data.country}).</span>}
@@ -124,16 +124,16 @@ function CountryPicker({ selected, onChange }: { selected: string[]; onChange: (
         <span className="label">Search countries and territories</span>
         <input className="input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or two-letter code" />
       </label>
-      <p className="text-xs text-gray-400">{selected.length} selected{selected.length > 0 && ` · ${selected.join(', ')}`}</p>
-      {countries.error && <p role="alert" className="text-sm text-red-300">{getApiError(countries.error)}</p>}
-      <div className="max-h-48 overflow-y-auto rounded-xl border border-gray-800 p-2" aria-label="Countries and territories">
+      <p className="text-xs text-slate-600">{selected.length} selected{selected.length > 0 && ` · ${selected.join(', ')}`}</p>
+      {countries.error && <p role="alert" className="text-sm text-red-700">{getApiError(countries.error)}</p>}
+      <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 p-2" aria-label="Countries and territories">
         {visible.map(({ code, name }) => (
-          <label key={code} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-gray-200 hover:bg-gray-800">
+          <label key={code} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-slate-800 hover:bg-slate-100">
             <input type="checkbox" checked={selected.includes(code)} onChange={() => onChange(toggleValue(selected, code))} />
-            <span className="flex-1">{name}</span><span className="font-mono text-xs text-gray-400">{code}</span>
+            <span className="flex-1">{name}</span><span className="font-mono text-xs text-slate-600">{code}</span>
           </label>
         ))}
-        {visible.length === 0 && !countries.error && <p className="px-2 py-1 text-sm text-gray-400">
+        {visible.length === 0 && !countries.error && <p className="px-2 py-1 text-sm text-slate-600">
           {countries.isPending ? 'Loading countries…' : 'No matching countries.'}
         </p>}
       </div>
@@ -197,36 +197,36 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
 
   return (<>
     <form onSubmit={submit} className="policy-editor space-y-4">
-      {draft.enabled && !hasManualEntries && !hasCountryOnly && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
+      {draft.enabled && !hasManualEntries && !hasCountryOnly && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
         This policy blocks all public forwarding. Add a trusted IP or explicitly enable country-only access.
       </p>}
-      {draft.enabled && countryOnly && <p role="status" className="rounded-xl border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-200">
+      {draft.enabled && countryOnly && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
         Country-only access is not private authentication. Anyone in the selected countries can use published routes.
       </p>}
       <section className="card space-y-4" aria-labelledby="source-policy">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="source-policy" className="text-base font-semibold text-white">Source policy</h2>
-          <label className="flex items-center gap-2 text-sm font-medium text-gray-200">
+          <h2 id="source-policy" className="text-base font-semibold text-slate-950">Source policy</h2>
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
             <input type="checkbox" checked={draft.enabled} onChange={event => setDraft({ ...draft, enabled: event.target.checked })} />
             Enforce access control
           </label>
         </div>
-        <p className="text-sm text-gray-400">Use IP-only access, IP and country together, or explicitly opt into country-only access.</p>
-        <div className="border-t border-gray-800 pt-4">
+        <p className="text-sm text-slate-600">Use IP-only access, IP and country together, or explicitly opt into country-only access.</p>
+        <div className="border-t border-slate-200 pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-gray-200">Manual IP allowlist</h3>
+            <h3 className="text-sm font-semibold text-slate-800">Manual IP allowlist</h3>
             <button type="button" className="btn-secondary" disabled={entries.length >= 2048}
               onClick={() => setDraft({ ...draft, manual_ip_allowlist: [...entries, { network: '', description: '' }] })}>
               <Plus size={15} aria-hidden="true" /> Add address
             </button>
           </div>
-          <label className="mb-3 flex items-center gap-2 text-sm font-medium text-gray-200">
+          <label className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-800">
             <input type="checkbox" checked={manualEnabled}
               onChange={event => setDraft({ ...draft, manual_ip_allowlist_enabled: event.target.checked, country_filter: { ...draft.country_filter, standalone: false } })} />
             Use manual IP allowlist
           </label>
-          {!manualEnabled && <p className="mb-3 text-sm text-gray-400">Saved entries are kept for when the manual allowlist is turned back on.</p>}
-          {manualEnabled && entries.length === 0 && <p className="text-sm text-gray-400">No manual addresses configured.</p>}
+          {!manualEnabled && <p className="mb-3 text-sm text-slate-600">Saved entries are kept for when the manual allowlist is turned back on.</p>}
+          {manualEnabled && entries.length === 0 && <p className="text-sm text-slate-600">No manual addresses configured.</p>}
           <div className="space-y-3">
             {entries.map((entry, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
               <label className="min-w-0"><span className="label">IP or CIDR {index + 1}</span>
@@ -237,30 +237,30 @@ function PolicyEditor({ live }: { live: AccessStatus }) {
                 <span className="label">Description (optional)</span>
                 <input className="input" value={entry.description} onChange={event => updateEntry(index, 'description', event.target.value)} maxLength={200} />
               </label>
-              <button type="button" aria-label={`Remove address ${index + 1}`} className="btn-ghost col-start-2 row-start-1 min-h-10 hover:text-red-300 sm:col-start-3"
+              <button type="button" aria-label={`Remove address ${index + 1}`} className="btn-ghost col-start-2 row-start-1 min-h-10 hover:text-red-700 sm:col-start-3"
                 onClick={() => setDraft({ ...draft, manual_ip_allowlist: entries.filter((_, i) => i !== index) })}><Trash2 size={16} aria-hidden="true" /></button>
             </div>)}
           </div>
-          {entries.length > 0 && <p className="mt-3 text-xs text-gray-400">Overlapping ranges are allowed. Duplicate addresses or ranges are rejected when saved.</p>}
+          {entries.length > 0 && <p className="mt-3 text-xs text-slate-600">Overlapping ranges are allowed. Duplicate addresses or ranges are rejected when saved.</p>}
         </div>
-        <div className="space-y-3 border-t border-gray-800 pt-4">
-          <label className="flex items-center gap-2 text-sm font-medium text-gray-200">
+        <div className="space-y-3 border-t border-slate-200 pt-4">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-800">
             <input type="checkbox" checked={countryEnabled} onChange={event => setDraft({ ...draft, country_filter: { enabled: event.target.checked, standalone: false } })} />
             Enable source-country filtering
           </label>
           {countryEnabled && <>
-            {!manualEnabled && <label className="flex items-center gap-2 text-sm text-amber-200">
+            {!manualEnabled && <label className="flex items-center gap-2 text-sm text-amber-700">
               <input type="checkbox" checked={countryOnly} onChange={event => setDraft({ ...draft, country_filter: { ...draft.country_filter, standalone: event.target.checked } })} />
               Allow country-only access (no individual IP authentication)
             </label>}
-            {draft.allowed_countries.length === 0 && <p role="status" className="text-sm text-amber-300">An empty country allowlist denies all traffic subject to the country filter.</p>}
-            {live.geoip.state !== 'ready' && <p className="text-sm text-amber-300">Country-filtered traffic is denied until a current country database is available.</p>}
+            {draft.allowed_countries.length === 0 && <p role="status" className="text-sm text-amber-700">An empty country allowlist denies all traffic subject to the country filter.</p>}
+            {live.geoip.state !== 'ready' && <p className="text-sm text-amber-700">Country-filtered traffic is denied until a current country database is available.</p>}
             <CountryPicker selected={draft.allowed_countries} onChange={allowed_countries => setDraft({ ...draft, allowed_countries })} />
           </>}
         </div>
       </section>
-      {outdated && <p role="alert" className="text-sm text-amber-300">The saved policy changed. Reload it before making another change.</p>}
-      {save.error && <p role="alert" className="text-sm text-red-300">{getApiError(save.error)}</p>}
+      {outdated && <p role="alert" className="text-sm text-amber-700">The saved policy changed. Reload it before making another change.</p>}
+      {save.error && <p role="alert" className="text-sm text-red-700">{getApiError(save.error)}</p>}
       <div className="save-bar">
         <span className="help" role="status">{outdated ? 'Newer policy available' : dirty ? 'Unsaved changes' : 'Saved policy · Revision ' + revision}</span>
         <button className="btn-primary min-h-10" disabled={!dirty || outdated || missingSource || save.isPending}>
@@ -286,18 +286,18 @@ export default function AccessControl() {
           {isFetching ? 'Refreshing…' : 'Refresh status'}
         </button>
       </div>
-      {error && <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 text-sm text-red-300">
+      {error && <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 text-sm text-red-700">
         {getApiError(error)}
         <button className="btn-secondary" disabled={isFetching} onClick={() => void refetch()}>Retry</button>
       </div>}
-      {isPending && <p role="status" className="text-sm text-gray-400">Loading access control…</p>}
+      {isPending && <p role="status" className="text-sm text-slate-600">Loading access control…</p>}
       {data && <>
         <AccessBanner mode={data.mode} />
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
           <PolicyEditor live={data} />
           <div className="space-y-4">
-            <AccessHealth status={data} />
             <PreviewPolicy key={data.revision} />
+            <AccessHealth status={data} />
           </div>
         </div>
       </>}

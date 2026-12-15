@@ -245,7 +245,7 @@ export default function ExitFormModal({
           placeholder={key === 'WIREGUARD_ADDRESSES' ? '10.2.0.2/32' : undefined}
           onChange={e => updateEnvFields({ [key]: e.target.value })}
         />
-        {hint && <p className="mt-1.5 text-xs text-gray-400" id={`${id}-hint`}>{hint}</p>}
+        {hint && <p className="mt-1.5 text-xs text-slate-600" id={`${id}-hint`}>{hint}</p>}
       </div>
     )
   }
@@ -259,18 +259,18 @@ export default function ExitFormModal({
 
   return (
     <ExitDialog titleId={`${formId}-title`} onClose={onClose} busy={loading || importing}>
-      <form className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl flex flex-col max-h-[90vh]" noValidate
+      <form className="bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col max-h-[90vh]" noValidate
         onSubmit={event => { event.preventDefault(); handleSubmit() }}>
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800 flex-shrink-0">
-          <h3 className="font-semibold text-white" id={`${formId}-title`}>{exit ? 'Edit Exit' : 'New Exit'}</h3>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 flex-shrink-0">
+          <h3 className="font-semibold text-slate-950" id={`${formId}-title`}>{exit ? 'Edit Exit' : 'New Exit'}</h3>
           <button type="button" className="btn-ghost p-1" aria-label="Close exit form" disabled={loading || importing} onClick={onClose}><X size={16} /></button>
         </div>
 
         {/* Body */}
         <div className="p-5 space-y-4 overflow-y-auto flex-1">
-          {configLoading && <p className="text-xs text-gray-400" role="status">Loading current configuration…</p>}
-          {configError && <div className="text-sm text-red-300" role="alert">
+          {configLoading && <p className="text-xs text-slate-600" role="status">Loading current configuration…</p>}
+          {configError && <div className="text-sm text-red-700" role="alert">
             Could not load the current configuration.
             <button type="button" className="btn-secondary ml-2 text-xs" onClick={() => void reloadConfig()}>Retry</button>
           </div>}
@@ -292,10 +292,10 @@ export default function ExitFormModal({
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" role="switch" className="peer sr-only" checked={form.enabled}
                   onChange={e => setForm(f => ({ ...f, enabled: e.target.checked }))} />
-                <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-gray-700 transition-colors
+                <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-slate-300 transition-colors
                   before:absolute before:left-1 before:top-1 before:h-4 before:w-4 before:rounded-full before:bg-white before:shadow before:transition-transform
                   peer-checked:bg-indigo-600 peer-checked:before:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-400" />
-                <span className="text-sm text-gray-300">Enabled</span>
+                <span className="text-sm text-slate-700">Enabled</span>
               </label>
             </div>
           </div>
@@ -345,10 +345,10 @@ export default function ExitFormModal({
               disabled={importing || configLoading}
               aria-describedby={`${formId}-import-help`}
             />
-            <p className="mt-1.5 text-xs text-gray-400" id={`${formId}-import-help`}>WireGuard .conf or an OpenVPN .ovpn with inline certificates.</p>
-            {importing && <p role="status" className="mt-1.5 text-xs text-gray-400">Reading profile…</p>}
+            <p className="mt-1.5 text-xs text-slate-600" id={`${formId}-import-help`}>WireGuard .conf or an OpenVPN .ovpn with inline certificates.</p>
+            {importing && <p role="status" className="mt-1.5 text-xs text-slate-600">Reading profile…</p>}
             {importFeedback && <p role={importFeedback.type === 'error' ? 'alert' : 'status'}
-              className={`mt-1.5 break-words text-xs ${importFeedback.type === 'success' ? 'text-green-300' : importFeedback.type === 'warning' ? 'text-amber-300' : 'text-red-300'}`}>
+              className={`mt-1.5 break-words text-xs ${importFeedback.type === 'success' ? 'text-green-700' : importFeedback.type === 'warning' ? 'text-amber-700' : 'text-red-700'}`}>
               {importFeedback.text}
             </p>}
           </div>}
@@ -362,7 +362,7 @@ export default function ExitFormModal({
               <textarea id="exits-openvpn-profile" className="input font-mono text-xs min-h-[180px]" value={form.openvpn_profile}
                 placeholder={'client\ndev tun\nremote 203.0.113.10 1194\n<ca>\n...\n</ca>'}
                 onChange={e => setForm(f => ({ ...f, openvpn_profile: e.target.value }))} />
-              <p className="text-xs text-gray-600 mt-1">Embed CA, client certificate, and keys in the profile. External file paths are not supported.</p>
+              <p className="text-xs text-slate-500 mt-1">Embed CA, client certificate, and keys in the profile. External file paths are not supported.</p>
             </div>}
             {(!providerMode || !['airvpn', 'vpnsecure'].includes(form.provider)) && <div><label className="label" htmlFor="exits-openvpn-username">OpenVPN username {!providerMode ? '(if required)' : '*'}</label><input id="exits-openvpn-username" className="input" value={form.openvpn_user}
               onChange={e => setForm(f => ({ ...f, openvpn_user: e.target.value }))} /></div>}
@@ -378,7 +378,7 @@ export default function ExitFormModal({
             </>}
           </div> : <section aria-labelledby={`${formId}-wireguard`}>
             <h4 className="label" id={`${formId}-wireguard`}>WireGuard connection</h4>
-            <div className="space-y-3 bg-gray-800/40 rounded-xl p-4 border border-gray-700/50">
+            <div className="space-y-3 bg-slate-100 rounded-xl p-4 border border-slate-200">
               {!providerMode && <div>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
                   <div>
@@ -405,13 +405,13 @@ export default function ExitFormModal({
                       onChange={e => updateEnvFields({ WIREGUARD_ENDPOINT_PORT: e.target.value })} />
                   </div>
                 </div>
-                <p className="mt-1.5 text-xs text-gray-400" id={`${formId}-endpoint-help`}>
+                <p className="mt-1.5 text-xs text-slate-600" id={`${formId}-endpoint-help`}>
                   Use an IP address or DDNS hostname. Paste <code>vpn.example.com:51820</code> or <code>[2001:db8::1]:51820</code> to fill both fields.
                 </p>
               </div>}
               {wireguardFields.filter(key => providerMode || wireguardRequiredFields.includes(key)).map(renderWireguardField)}
-              {!providerMode && <details className="border-t border-gray-700/50 pt-3">
-                <summary className="cursor-pointer rounded font-medium text-sm text-gray-300 hover:text-white">
+              {!providerMode && <details className="border-t border-slate-200 pt-3">
+                <summary className="cursor-pointer rounded font-medium text-sm text-slate-700 hover:text-slate-950">
                   Advanced settings
                 </summary>
                 <div className="mt-3 space-y-3">
@@ -430,7 +430,7 @@ export default function ExitFormModal({
                           value={env[key] ?? ''}
                           onChange={e => updateEnvFields({ [key]: e.target.value })} />
                       </div>
-                      <button type="button" className="btn-ghost p-2 mb-0.5 text-red-500 hover:text-red-400 hover:bg-red-950/30"
+                      <button type="button" className="btn-ghost p-2 mb-0.5 text-red-700 hover:text-red-700 hover:bg-red-50"
                         onClick={() => removeEnvField(key)} aria-label={`Remove ${key}`} title="Remove variable">
                         <Trash2 size={13} />
                       </button>
@@ -442,7 +442,7 @@ export default function ExitFormModal({
                 </div>
               </details>}
             </div>
-            {providerMode && <p className="text-xs text-gray-400 mt-1.5">The provider catalog supplies the server endpoint and port.</p>}
+            {providerMode && <p className="text-xs text-slate-600 mt-1.5">The provider catalog supplies the server endpoint and port.</p>}
           </section>}
 
           {/* Configuration preview toggle */}
@@ -456,7 +456,7 @@ export default function ExitFormModal({
               {showPreview ? 'Hide' : 'Show'} Configuration Preview
             </button>
             {showPreview && (
-              <pre className="mt-2 input min-h-[140px] font-mono text-xs text-gray-400 whitespace-pre-wrap">
+              <pre className="mt-2 input min-h-[140px] font-mono text-xs text-slate-600 whitespace-pre-wrap">
                 {buildComposeYaml(form.enabled, form.environment_yaml)}
               </pre>
             )}
@@ -465,8 +465,8 @@ export default function ExitFormModal({
         </div>
 
         {/* Footer */}
-        <div className="space-y-3 px-5 py-4 border-t border-gray-800 flex-shrink-0">
-          {displayError && <p role="alert" className="text-red-300 text-sm bg-red-950/40 border border-red-800/50 px-3 py-2.5 rounded-xl">
+        <div className="space-y-3 px-5 py-4 border-t border-slate-200 flex-shrink-0">
+          {displayError && <p role="alert" className="text-red-700 text-sm bg-red-50 border border-red-200 px-3 py-2.5 rounded-xl">
             {displayError}
           </p>}
           <div className="flex justify-end gap-2">

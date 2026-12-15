@@ -43,11 +43,11 @@ function ConfirmModal({
   return (
     <dialog ref={dialog} aria-labelledby={titleId} aria-describedby={messageId}
       onCancel={event => { event.preventDefault(); onCancel() }}
-      className="w-11/12 max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
+      className="w-11/12 max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/70">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <div className="flex items-center gap-2">
-            {dangerous && <AlertTriangle size={16} className="text-red-400" />}
-            <h3 id={titleId} className="font-semibold text-white">{title}</h3>
+            {dangerous && <AlertTriangle size={16} className="text-red-700" />}
+            <h3 id={titleId} className="font-semibold text-slate-950">{title}</h3>
           </div>
           <button
             className="btn-ghost min-w-10"
@@ -58,9 +58,9 @@ function ConfirmModal({
           </button>
         </div>
         <div className="px-5 py-4">
-          <p id={messageId} className="break-words text-gray-300 text-sm leading-relaxed">{message}</p>
+          <p id={messageId} className="break-words text-slate-700 text-sm leading-relaxed">{message}</p>
         </div>
-        <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-800">
+        <div className="flex justify-end gap-2 px-5 py-4 border-t border-slate-200">
           <button autoFocus className="btn-secondary" onClick={onCancel}>
             {cancelText}
           </button>

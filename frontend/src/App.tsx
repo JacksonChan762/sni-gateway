@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, NavLink, Link, Navigate, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
-  LayoutDashboard, ListFilter, Rss, Globe, Upload, Menu, X, LogOut, Shield,
+  LayoutDashboard, ListFilter, Rss, Globe, Upload, Search, Menu, X, LogOut, Shield,
 } from 'lucide-react'
 import { lazy, Suspense, useState, useEffect, useRef } from 'react'
 import Dashboard from './pages/Dashboard'
@@ -32,11 +32,16 @@ const navItems = [
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   return <nav aria-label="Main navigation" className="gateway-nav">
-    {navItems.map(({ to, label, icon: Icon, end }) =>
-      <NavLink key={to} to={to} end={end} onClick={onNavigate}>
-        <Icon size={17} aria-hidden="true" />{label}
-      </NavLink>
-    )}
+    {['Workspace', 'Routing', 'Administration'].map((group, index) => (
+      <div key={group}>
+        <h2>{group}</h2>
+        {navItems.filter(item => (item.end ? 0 : ['/publish', '/access-control'].includes(item.to) ? 2 : 1) === index)
+          .map(({ to, label, icon: Icon, end }) =>
+            <NavLink key={to} to={to} end={end} onClick={onNavigate}>
+              <Icon size={18} aria-hidden="true" />{label}
+            </NavLink>)}
+      </div>
+    ))}
   </nav>
 }
 
@@ -47,6 +52,19 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
     document.title = pageName ? pageName + ' · SNI Gateway' : 'SNI Gateway'
     return () => { document.title = 'SNI Gateway' }
   }, [pageName])
+  const picker = useRef<HTMLDialogElement>(null)
+  const [search, setSearch] = useState('')
+  const results = navItems.filter(item => item.label.toLowerCase().includes(search.trim().toLowerCase()))
+  useEffect(() => {
+    const jump = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+      if (document.querySelector('dialog[open], [role="dialog"]')) return
+      event.preventDefault()
+      picker.current?.showModal()
+    }
+    document.addEventListener('keydown', jump)
+    return () => document.removeEventListener('keydown', jump)
+  }, [])
   const previousPath = useRef(pathname)
   const drawer = useRef<HTMLDialogElement>(null)
   const main = useRef<HTMLElement>(null)
@@ -84,8 +102,12 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
               setMobileOpen(true)
             }}><Menu size={21} /></button>
           <Link className="brand" to="/"><img src="/favicon.svg" alt="" />SNI Gateway</Link>
+          <button type="button" className="jump" onClick={() => picker.current?.showModal()} aria-label="Find page">
+            <Search size={16} /><span>Find page</span><kbd>⌘ / Ctrl K</kbd>
+          </button>
           <Navigation />
           <div className="account">
+            <b aria-hidden="true">{username.slice(0, 1).toUpperCase()}</b>
             <span title={username}>{username}</span>
             <button type="button" aria-label="Sign out" title="Sign out" className="btn-ghost" onClick={onLogout}>
               <LogOut size={17} />
@@ -93,6 +115,29 @@ function Workspace({ username, onLogout }: { username: string; onLogout: () => v
           </div>
         </div>
       </header>
+      <dialog className="picker" onKeyDown={event => {
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key) || event.nativeEvent.isComposing) return
+        const links = Array.from(event.currentTarget.querySelectorAll('a'))
+        if (!links.length) return
+        event.preventDefault()
+        const index = links.findIndex(link => link === document.activeElement)
+        if (index === 0 && event.key === 'ArrowUp') event.currentTarget.querySelector('input')?.focus()
+        else links[index < 0 ? (event.key === 'ArrowDown' ? 0 : links.length - 1)
+          : (index + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus()
+      }} ref={picker} aria-label="Find page" onClose={() => setSearch('')}>
+        <div className="flex items-center gap-3 border-b p-4">
+          <Search size={18} />
+          <input autoFocus className="min-w-0 flex-1" aria-label="Search pages" placeholder="Find a page…"
+            value={search} onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) picker.current?.querySelector('a')?.click()
+            }} />
+          <button aria-label="Close search" className="btn-ghost" onClick={() => picker.current?.close()}><X size={18} /></button>
+        </div>
+        {results.map(({ to, label, icon: Icon }) =>
+          <Link key={to} to={to} onClick={() => picker.current?.close()}><Icon size={17} />{label}</Link>)}
+        {!results.length && <p className="p-4">No matching pages</p>}
+      </dialog>
       <dialog ref={drawer} id="mobile-navigation" aria-label="Navigation"
         onClose={() => setMobileOpen(false)}
         onClick={event => { if (event.target === event.currentTarget) closeNavigation() }}>

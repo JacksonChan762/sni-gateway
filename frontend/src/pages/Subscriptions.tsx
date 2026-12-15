@@ -1,3 +1,4 @@
+import FilterBar from '../components/FilterBar'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -123,24 +124,22 @@ export default function Subscriptions() {
             <input className="input" type="search" placeholder="Name, exit or URL" value={search}
               onChange={event => setSearch(event.target.value)} />
           </label>
-          <label><span className="label">Status</span>
-            <select className="select" value={state} onChange={event => setState(event.target.value)}>
-              <option value="all">All statuses</option>
-              <option value="enabled">Enabled</option>
-              <option value="disabled">Disabled</option>
-              <option value="failed">Last sync failed</option>
-            </select>
-          </label>
+          <FilterBar label="Subscription status" value={state} onChange={setState} options={[
+            { value: 'all', label: 'All', count: subs.length },
+            { value: 'enabled', label: 'Enabled', count: subs.filter(sub => sub.enabled).length },
+            { value: 'disabled', label: 'Disabled', count: subs.filter(sub => !sub.enabled).length },
+            { value: 'failed', label: 'Last sync failed', count: subs.filter(sub => sub.last_sync_status === 'failed').length },
+          ]} />
           <span className="help" role="status">{visible.length} of {subs.length} · Updates every 15s</span>
         </div>
       )}
-      {error && <div role="alert" className="card border-red-800 text-red-300 text-sm">
+      {error && <div role="alert" className="card border-red-200 text-red-700 text-sm">
         Could not refresh subscriptions: {getApiError(error)}
         <button className="btn-secondary ml-3" onClick={() => void refetch()}>Retry</button>
       </div>}
       {isLoading ? (
         <div className="card flex items-center justify-center py-16">
-          <div className="text-gray-500 text-sm flex items-center gap-2">
+          <div className="text-slate-600 text-sm flex items-center gap-2">
             <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
@@ -151,11 +150,11 @@ export default function Subscriptions() {
       ) : error && subs.length === 0 ? null : subs.length === 0 ? (
         <div className="card">
           <div className="empty-state">
-            <div className="w-14 h-14 rounded-2xl bg-gray-800 flex items-center justify-center mb-4">
-              <Rss size={24} className="text-gray-600" />
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mb-4">
+              <Rss size={24} className="text-slate-500" />
             </div>
-            <h3 className="text-gray-300 font-medium mb-1">No subscriptions</h3>
-            <p className="text-gray-500 text-sm mb-4">Subscribe to remote rule lists for automatic updates</p>
+            <h3 className="text-slate-700 font-medium mb-1">No subscriptions</h3>
+            <p className="text-slate-600 text-sm mb-4">Subscribe to remote rule lists for automatic updates</p>
             <button className="btn-primary" onClick={() => setShowForm(true)}>
               <Plus size={15} /> Add Subscription
             </button>
@@ -208,17 +207,17 @@ function SubCard({
   onDelete: () => void
 }) {
   const syncIcon = sub.last_sync_status === 'success'
-    ? <CheckCircle size={11} className="text-green-400" />
+    ? <CheckCircle size={11} className="text-green-700" />
     : sub.last_sync_status === 'failed'
-    ? <XCircle size={11} className="text-red-400" />
-    : <Clock size={11} className="text-gray-500" />
+    ? <XCircle size={11} className="text-red-700" />
+    : <Clock size={11} className="text-slate-600" />
 
   return (
     <div className="card source-row">
       <div className="source-body">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <span className="font-semibold text-white">{sub.name}</span>
+            <span className="font-semibold text-slate-950">{sub.name}</span>
             <span className={sub.enabled ? 'badge-green' : 'badge-gray'}>
               {sub.enabled ? 'Enabled' : 'Disabled'}
             </span>
@@ -228,19 +227,19 @@ function SubCard({
           </div>
 
           <div className="flex items-center gap-1.5 mb-2">
-            <span className="text-xs font-mono text-gray-500 truncate max-w-md">{sub.url}</span>
+            <span className="text-xs font-mono text-slate-600 truncate max-w-md">{sub.url}</span>
             <a
               href={sub.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-gray-600 hover:text-gray-400 transition-colors flex-shrink-0"
+              className="text-slate-500 hover:text-slate-600 transition-colors flex-shrink-0"
               title="Open URL"
             >
               <ExternalLink size={11} />
             </a>
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-gray-500 flex-wrap">
+          <div className="flex items-center gap-4 text-xs text-slate-600 flex-wrap">
             <span className="badge-gray">{sub.rule_count} rules</span>
             <span>{sub.enabled ? `Syncs every ${sub.interval_minutes} min` : 'Automatic sync paused'}</span>
             {sub.last_sync_at && (
@@ -252,7 +251,7 @@ function SubCard({
           </div>
 
           {sub.last_error && (
-            <div role="alert" className="text-xs text-red-400 mt-2 bg-red-950/30 border border-red-800/30 px-2.5 py-1.5 rounded-lg whitespace-pre-wrap break-words">
+            <div role="alert" className="text-xs text-red-700 mt-2 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-lg whitespace-pre-wrap break-words">
               {sub.last_error}
             </div>
           )}
@@ -272,7 +271,7 @@ function SubCard({
             <Pencil size={13} />
           </button>
           <button
-            className="btn-ghost p-1.5 text-red-500 hover:text-red-400 hover:bg-red-950/30"
+            className="btn-ghost p-1.5 text-red-700 hover:text-red-700 hover:bg-red-50"
             onClick={onDelete} disabled={syncing} aria-label={`Delete ${sub.name}`}
             title="Delete"
           >
@@ -317,10 +316,10 @@ function SubFormModal({
 
   return (
     <dialog ref={dialog} aria-labelledby="subscription-heading" onCancel={event => { event.preventDefault(); if (!loading) onClose() }}
-      className="w-11/12 max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-900 p-0 text-gray-100 shadow-2xl backdrop:bg-black/70">
+      className="w-11/12 max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/70">
       <form onSubmit={event => { event.preventDefault(); if (!loading) onSubmit(form) }}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
-          <h3 id="subscription-heading" className="font-semibold text-white">{sub ? 'Edit Subscription' : 'New Subscription'}</h3>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+          <h3 id="subscription-heading" className="font-semibold text-slate-950">{sub ? 'Edit Subscription' : 'New Subscription'}</h3>
           <button type="button" aria-label="Close subscription editor" disabled={loading} className="btn-ghost min-w-10" onClick={onClose}><X size={16} /></button>
         </div>
         <div className="p-5 space-y-4">
@@ -341,7 +340,7 @@ function SubFormModal({
               value={form.url}
               onChange={e => set('url', e.target.value)}
             />
-            <p className="text-xs text-gray-600 mt-1">Must return a plain-text .list file</p>
+            <p className="text-xs text-slate-500 mt-1">Must return a plain-text .list file</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -371,15 +370,15 @@ function SubFormModal({
           <label className="flex items-center gap-2 cursor-pointer select-none">
             <input type="checkbox" checked={form.enabled} onChange={event => set('enabled', event.target.checked)}
               className="h-5 w-5 accent-indigo-500" />
-            <span className="text-sm text-gray-300">Enabled</span>
+            <span className="text-sm text-slate-700">Enabled</span>
           </label>
           {error && (
-            <div role="alert" className="text-red-300 text-sm bg-red-950/40 border border-red-800/50 px-3 py-2.5 rounded-xl">
+            <div role="alert" className="text-red-700 text-sm bg-red-50 border border-red-200 px-3 py-2.5 rounded-xl">
               {error}
             </div>
           )}
         </div>
-        <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-800">
+        <div className="flex justify-end gap-2 px-5 py-4 border-t border-slate-200">
           <button type="button" disabled={loading} className="btn-secondary" onClick={onClose}>Cancel</button>
           <button
             className="btn-primary"
