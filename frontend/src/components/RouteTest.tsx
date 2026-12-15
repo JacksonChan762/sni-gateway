@@ -27,10 +27,18 @@ export default function RouteTest({ editable = false }: { editable?: boolean }) 
   const manual = useQuery({
     queryKey: ['rules', 'lookup', id, pattern],
     enabled: editable && !!id && !!pattern,
-    queryFn: ({ signal }) => getRulesPage(1, pattern, undefined, signal),
+    queryFn: async ({ signal }) => {
+      // Search also matches partial patterns and exit names. Only the ID identifies the rule.
+      for (let page = 1; ; page++) {
+        const { rules, total, limit } = await getRulesPage(page, pattern, undefined, signal)
+        const found = rules.find(row => row.id === id)
+        if (found) return found
+        if (!rules.length || page * limit >= total) return null
+      }
+    },
     staleTime: 0,
   })
-  const rule = manual.data?.rules.find(row => row.id === id)
+  const rule = manual.data
   const exits = useQuery({ queryKey: ['exits'], queryFn: getExits, enabled: editable })
   const folders = useQuery({ queryKey: ['rule-folders'], queryFn: getRuleFolders, enabled: editable && !!match })
   const save = useMutation({
@@ -75,7 +83,7 @@ export default function RouteTest({ editable = false }: { editable?: boolean }) 
           {!match.matched && <button type="button" disabled={!ready} onClick={() => { save.reset(); setEditor(null) }}>Create exact rule</button>}
           {rule && !manual.error && <button type="button" disabled={!ready || manual.isFetching}
             onClick={() => { save.reset(); setEditor(rule) }}>Edit matching rule</button>}
-          {match.matched && !manual.isFetching && !rule && <Link to="/subscriptions">View subscriptions</Link>}
+          {match.matched && manual.isSuccess && !manual.isFetching && rule === null && <Link to="/subscriptions">View subscriptions</Link>}
           {match.exit && <Link to={'/exits?q=' + encodeURIComponent(match.exit.name)}>Inspect exit</Link>}
           {(folders.error || exits.error || manual.error) && <p role="alert" className="text-red-700">
             {getApiError(folders.error || exits.error || manual.error)}
@@ -83,8 +91,8 @@ export default function RouteTest({ editable = false }: { editable?: boolean }) 
         </div>}
       </div>}
     </form>
-    {editor !== undefined && <Suspense fallback={<p role="status">Loading rule editor…</p>}>
-      <RuleFormModal rule={editor} initialPattern={host.trim()} defaultFolder={null}
+    {match && editor !== undefined && <Suspense fallback={<p role="status">Loading rule editor…</p>}>
+      <RuleFormModal rule={editor} initialPattern={match.host} defaultFolder={null}
         exits={exits.data ?? []} folders={folders.data ?? []} onClose={() => setEditor(undefined)}
         onSubmit={data => save.mutate(data)} loading={save.isPending}
         error={save.error ? getApiError(save.error) : ''} />

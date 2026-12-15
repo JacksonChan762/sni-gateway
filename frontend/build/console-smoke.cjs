@@ -58,8 +58,22 @@ async function check() {
       const path = url.pathname
       if (path.startsWith('/api/')) {
         const key = path.slice(4)
-        if (key === '/rules/test' && request.postDataJSON().host === 'new.example.net') {
+        if (key === '/rules/test' && request.postDataJSON().host === 'new.example.net:443') {
           return route.fulfill({ json: { matched: false, host: 'new.example.net' } })
+        }
+        if (key === '/rules/test' && request.postDataJSON().host === 'sub.example.com') {
+          return route.fulfill({ json: { ...fixtures['/rules/test'], host: 'sub.example.com',
+            rule: { ...rule, id: 1000 } } })
+        }
+        if (key === '/rules' && url.searchParams.get('q') === rule.pattern) {
+          assert.equal(url.searchParams.get('source'), 'manual')
+          const page = Number(url.searchParams.get('page'))
+          const limit = Number(url.searchParams.get('limit'))
+          // Higher-priority partial matches push the actual rule onto page two.
+          const rules = page === 1 ? Array.from({ length: limit }, (_, i) => ({
+            ...rule, id: i + 2, pattern: i + '.' + rule.pattern, priority: 20,
+          })) : page === 2 ? [rule] : []
+          return route.fulfill({ json: { page, limit, total: limit + 1, rules } })
         }
         if (key === '/rules/1' && request.method() === 'PUT') {
           assert.equal(request.postDataJSON().exit_id, 2)
@@ -122,7 +136,11 @@ async function check() {
           await page.locator('dialog[open] select').filter({ hasText: 'Hong Kong' }).selectOption('2')
           await page.getByRole('button', { name: 'Update Rule' }).click()
           await page.locator('.match').getByText('Hong Kong').waitFor()
-          await page.locator('#route-host').fill('new.example.net')
+          await page.locator('#route-host').fill('sub.example.com')
+          await page.getByRole('button', { name: 'Test', exact: true }).click()
+          await page.getByText('View subscriptions', { exact: true }).waitFor()
+          assert.equal(await page.getByText('Edit matching rule').count(), 0)
+          await page.locator('#route-host').fill('new.example.net:443')
           await page.getByRole('button', { name: 'Test' }).click()
           await page.getByText('Create exact rule').click()
           assert.equal(await page.getByRole('dialog').locator('textarea').inputValue(), 'new.example.net')
