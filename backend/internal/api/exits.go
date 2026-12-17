@@ -42,6 +42,8 @@ func (h *ExitHandler) List(c *fiber.Ctx) error {
 }
 
 type CreateExitRequest struct {
+	Proxy *singbox.Upstream `json:"proxy"`
+
 	Name                  string `json:"name"`
 	Runtime               string `json:"runtime"`
 	Protocol              string `json:"protocol"`
@@ -111,8 +113,8 @@ func (h *ExitHandler) Create(c *fiber.Ctx) error {
 		auto := true
 		req.AutoServer = &auto
 	}
-	if req.Protocol != "wireguard" && req.Protocol != "openvpn" {
-		return c.Status(400).JSON(fiber.Map{"error": "protocol must be wireguard or openvpn"})
+	if req.Protocol != "wireguard" && req.Protocol != "openvpn" && !singbox.IsProxy(req.Protocol) {
+		return c.Status(400).JSON(fiber.Map{"error": "protocol must be wireguard, openvpn, socks5 or http"})
 	}
 	if err := validateExitRequest(req); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
@@ -260,7 +262,20 @@ func (h *ExitHandler) Update(c *fiber.Ctx) error {
 		exit.Enabled = *req.Enabled
 	}
 
-	if req.ConfigYAML != "" {
+	if singbox.IsProxy(exit.Protocol) {
+		if req.AutoServer != nil && *req.AutoServer {
+			return c.Status(400).JSON(fiber.Map{"error": "proxy exits cannot use auto_server"})
+		}
+		if req.Proxy != nil {
+			data, err := json.Marshal(req.Proxy)
+			if err != nil {
+				return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+			}
+			exit.ConfigJSON = string(data)
+		} else if before.Protocol != exit.Protocol {
+			return c.Status(400).JSON(fiber.Map{"error": "proxy settings required"})
+		}
+	} else if req.ConfigYAML != "" {
 		configJSON, err := buildExitConfigJSON(req)
 		if err != nil {
 			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
@@ -388,6 +403,10 @@ func (h *ExitHandler) Config(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	if singbox.IsProxy(exit.Protocol) {
+		c.Set("Cache-Control", "no-store")
+		return c.JSON(fiber.Map{"config_yaml": configYAML, "protocol": exit.Protocol, "proxy": json.RawMessage(exit.ConfigJSON)})
+	}
 	creds := parseExitCredentials(exit.ConfigJSON)
 	return c.JSON(fiber.Map{"config_yaml": configYAML, "protocol": exit.Protocol,
 		"openvpn_profile": creds["openvpn_profile"], "openvpn_user": creds["openvpn_user"], "openvpn_password": creds["openvpn_password"],
@@ -424,6 +443,17 @@ func parseExitCredentials(raw string) map[string]string {
 }
 
 func validateExitRequest(req CreateExitRequest) error {
+	if singbox.IsProxy(req.Protocol) {
+		if req.Proxy == nil || (req.AutoServer != nil && *req.AutoServer) {
+			return fmt.Errorf("manual proxy settings required")
+		}
+		config, err := buildExitConfigJSON(req)
+		if err != nil {
+			return err
+		}
+		_, err = singbox.BuildExitConfig(models.Exit{Protocol: req.Protocol, Provider: req.Provider, Runtime: req.Runtime, ConfigJSON: config})
+		return err
+	}
 	if req.Runtime == "gluetun" {
 		config, err := buildExitConfigJSON(req)
 		if err != nil {
@@ -510,7 +540,7 @@ func validateExitRequest(req CreateExitRequest) error {
 		_, err = singbox.BuildExitConfig(exit)
 		return err
 	}
-	return fmt.Errorf("protocol must be wireguard or openvpn")
+	return fmt.Errorf("protocol must be wireguard, openvpn, socks5 or http")
 }
 
 func validateWireguardDNS(value string) error {
@@ -542,6 +572,10 @@ func parseDNSAddress(value string) (string, error) {
 }
 
 func validateExitConfig(exit *models.Exit) error {
+	if singbox.IsProxy(exit.Protocol) {
+		_, err := singbox.BuildExitConfig(*exit)
+		return err
+	}
 	raw := map[string]interface{}{}
 	if exit.ConfigJSON != "" {
 		_ = json.Unmarshal([]byte(exit.ConfigJSON), &raw)
@@ -584,6 +618,9 @@ func validateExitConfig(exit *models.Exit) error {
 // normalizeExitConfig converts imported Gluetun environment blocks to the
 // explicit fields used by sing-box, discarding obsolete Compose options.
 func normalizeExitConfig(exit *models.Exit) error {
+	if singbox.IsProxy(exit.Protocol) {
+		return nil
+	}
 	raw := map[string]interface{}{}
 	if err := json.Unmarshal([]byte(exit.ConfigJSON), &raw); err != nil {
 		return err
@@ -648,6 +685,15 @@ func applyYAMLToExitRequest(req *CreateExitRequest) error {
 		return fmt.Errorf("invalid yaml: %w", err)
 	}
 
+	if _, ok := raw["proxy"]; ok {
+		var cfg struct {
+			Proxy *singbox.Upstream `yaml:"proxy"`
+		}
+		if err := yaml.Unmarshal([]byte(req.ConfigYAML), &cfg); err != nil {
+			return fmt.Errorf("invalid proxy configuration")
+		}
+		req.Proxy = cfg.Proxy
+	}
 	if applyComposeStyleConfig(raw, req) {
 		return nil
 	}
@@ -865,6 +911,10 @@ func normalizeEnvironment(raw interface{}) map[string]string {
 }
 
 func buildExitConfigJSON(req CreateExitRequest) (string, error) {
+	if singbox.IsProxy(req.Protocol) {
+		data, err := json.Marshal(req.Proxy)
+		return string(data), err
+	}
 	raw := map[string]interface{}{}
 	if req.ConfigYAML != "" {
 		if err := yaml.Unmarshal([]byte(req.ConfigYAML), &raw); err != nil {
@@ -951,6 +1001,14 @@ func buildExitConfigJSON(req CreateExitRequest) (string, error) {
 }
 
 func buildExitConfigYAML(exit *models.Exit) (string, error) {
+	if singbox.IsProxy(exit.Protocol) {
+		var proxy singbox.Upstream
+		if err := json.Unmarshal([]byte(exit.ConfigJSON), &proxy); err != nil {
+			return "", err
+		}
+		data, err := yaml.Marshal(map[string]any{"protocol": exit.Protocol, "provider": "custom", "runtime": "sing-box", "proxy": proxy})
+		return string(data), err
+	}
 	raw := map[string]interface{}{}
 	if exit.ConfigJSON != "" {
 		if err := json.Unmarshal([]byte(exit.ConfigJSON), &raw); err != nil {

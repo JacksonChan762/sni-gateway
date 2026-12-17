@@ -18,7 +18,22 @@ All three catalog endpoints require authentication, including on cache hits. Onl
 
 ## Exits
 
-`POST /api/exits` uses `runtime: "sing-box"` for both built-in provider and complete custom connections. It is the default when omitted. `protocol` is `wireguard` or `openvpn`.
+`POST /api/exits` uses `runtime: "sing-box"` for both built-in provider and complete custom connections. It is the default when omitted. `protocol` accepts `wireguard`, `openvpn`, `socks5` or `http` (HTTP CONNECT).
+
+For a custom proxy exit, send a complete `proxy` object on creation or replacement. Omit both credentials for anonymous access. Only use trusted private links because the proxy handshake is unencrypted. The authenticated configuration endpoint returns credentials for editing.
+
+```json
+{
+  "name": "office-proxy",
+  "runtime": "sing-box",
+  "provider": "custom",
+  "protocol": "socks5",
+  "enabled": false,
+  "proxy": { "server": "proxy.example.org", "port": 1080 }
+}
+```
+
+Use optional `proxy.username` and `proxy.password` together. The proxy must be reachable from the exit container and support TCP to public IPv4 destinations including 1.1.1.1 on port 443 for DNS over HTTPS. Private destination addresses remain blocked. Only the proxy hostname uses bootstrap DNS.
 
 ```json
 {
