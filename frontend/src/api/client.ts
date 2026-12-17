@@ -148,7 +148,9 @@ export const searchVPNServers = (provider: string, protocol: string, country: st
   const params = new URLSearchParams({ provider, protocol, country, query, offset: String(offset), limit: '50' })
   return api.get<{ source_commit: string; total: number; servers: VPNServer[] }>(`/providers/servers?${params}`).then(r => r.data)
 }
+export type ProxySettings = { server: string; port: number; username?: string; password?: string }
 export type ExitInput = Partial<Exit> & {
+  proxy?: ProxySettings
   config_yaml?: string
   auto_server?: boolean
   wireguard_private_key?: string
@@ -173,7 +175,7 @@ export const stopExit = (id: number) => api.post(`/exits/${id}/stop`).then(r => 
 export const restartExit = (id: number) => api.post<{ status: string; public_ip: string }>(`/exits/${id}/restart`).then(r => r.data)
 export const testExit = (id: number) => api.post(`/exits/${id}/test`).then(r => r.data)
 export const getExitConfig = (id: number) =>
-  api.get<{ config_yaml: string; protocol: string; auto_server: boolean; openvpn_profile: string; openvpn_user: string; openvpn_password: string; openvpn_cert: string; openvpn_key: string; openvpn_key_passphrase: string }>(`/exits/${id}/config`).then(r => r.data)
+  api.get<{ proxy?: ProxySettings; config_yaml: string; protocol: string; auto_server: boolean; openvpn_profile: string; openvpn_user: string; openvpn_password: string; openvpn_cert: string; openvpn_key: string; openvpn_key_passphrase: string }>(`/exits/${id}/config`).then(r => r.data)
 export const getExitLogs = (id: number, tail = 100) =>
   api.get<{ logs: string }>(`/exits/${id}/logs?tail=${tail}`).then(r => r.data)
 export const getExitStatus = (id: number) =>

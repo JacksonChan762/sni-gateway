@@ -31,8 +31,11 @@ func validWireguardHostname(host string) bool {
 	return true
 }
 
-// BuildExitConfig creates an isolated SOCKS ingress whose only route is the VPN.
+// BuildExitConfig creates an isolated SOCKS ingress with a single protected exit.
 func BuildExitConfig(exit models.Exit) ([]byte, error) {
+	if IsProxy(exit.Protocol) {
+		return buildUpstream(exit)
+	}
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(exit.ConfigJSON), &raw); err != nil {
 		return nil, fmt.Errorf("invalid exit configuration: %w", err)
@@ -41,7 +44,7 @@ func BuildExitConfig(exit models.Exit) ([]byte, error) {
 		return buildOpenVPNConfig(exit, raw)
 	}
 	if exit.Protocol != "wireguard" {
-		return nil, errors.New("protocol must be wireguard or openvpn")
+		return nil, errors.New("protocol must be wireguard, openvpn, socks5 or http")
 	}
 	field := func(name string) string { value, _ := raw[name].(string); return strings.TrimSpace(value) }
 	privateKey, publicKey := field("wireguard_private_key"), field("wireguard_public_key")

@@ -29,6 +29,8 @@ export default function ExitFormModal({
     gcTime: 0,
   })
   const formId = useId()
+  const [proxyType, setProxyType] = useState<'socks5' | 'http' | null>(null)
+  const [proxy, setProxy] = useState({ server: '', port: '', username: '', password: '' })
 
   const [form, setForm] = useState({
     name: exit?.name ?? '',
@@ -157,6 +159,12 @@ export default function ExitFormModal({
 
   useEffect(() => {
     if (!exit || !configData?.config_yaml) return
+    if (configData.protocol === 'socks5' || configData.protocol === 'http') {
+      setProxyType(configData.protocol)
+      const p = configData.proxy
+      if (p) setProxy({ server: p.server, port: String(p.port), username: p.username ?? '', password: p.password ?? '' })
+      return
+    }
     if (configData.protocol === 'openvpn') {
       setForm(f => ({ ...f, name: exit.name, enabled: exit.enabled, protocol: 'openvpn', runtime: exit.runtime,
         provider: exit.provider, country: exit.country, city: exit.city,
@@ -178,6 +186,16 @@ export default function ExitFormModal({
 
   const handleSubmit = () => {
     if (loading || importing || configLoading || configError) return
+    if (proxyType) {
+      const port = Number(proxy.port)
+      if (!form.name.trim() || !proxy.server.trim()) return setLocalError('Enter an exit name and proxy server')
+      if (!/^\d+$/.test(proxy.port) || port < 1 || port > 65535) return setLocalError('Enter a port from 1 to 65535')
+      if (Boolean(proxy.username) !== Boolean(proxy.password)) return setLocalError('Enter both credentials or leave both blank')
+      setLocalError('')
+      onSubmit({ name: form.name.trim(), enabled: form.enabled, provider: 'custom', runtime: 'sing-box',
+        protocol: proxyType, proxy: { ...proxy, server: proxy.server.trim(), port } })
+      return
+    }
     const environmentYaml = form.protocol === 'wireguard' && !providerMode
       ? stringifyEnvYamlBlock(normalizeWireguardEndpoint(env), 'wireguard')
       : form.environment_yaml
@@ -302,14 +320,15 @@ export default function ExitFormModal({
 
           {/* Protocol */}
           <div>
-            <label className="label">VPN Protocol</label>
-            <div className="flex gap-2">
+            <label className="label">Exit protocol</label>
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className={form.protocol === 'wireguard' ? 'btn-primary' : 'btn-secondary'}
-                aria-pressed={form.protocol === 'wireguard'}
+                className={!proxyType && form.protocol === 'wireguard' ? 'btn-primary' : 'btn-secondary'}
+                aria-pressed={!proxyType && form.protocol === 'wireguard'}
                 onClick={() => {
-                  if (form.protocol === 'wireguard') return
+                  setProxyType(null)
+                  if (!proxyType && form.protocol === 'wireguard') return
                   setLocalError('')
                   setImportFeedback(null)
                   setForm(f => ({
@@ -321,18 +340,45 @@ export default function ExitFormModal({
               >
                 <Wifi size={14} /> WireGuard
               </button>
-              <button type="button" className={form.protocol === 'openvpn' ? 'btn-primary' : 'btn-secondary'} aria-pressed={form.protocol === 'openvpn'}
+              <button type="button" className={!proxyType && form.protocol === 'openvpn' ? 'btn-primary' : 'btn-secondary'} aria-pressed={!proxyType && form.protocol === 'openvpn'}
                 onClick={() => {
-                  if (form.protocol === 'openvpn') return
+                  setProxyType(null)
+                  if (!proxyType && form.protocol === 'openvpn') return
                   setLocalError('')
                   setImportFeedback(null)
                   setForm(f => ({ ...f, protocol: 'openvpn', runtime: 'sing-box', provider: 'custom', country: '', city: '', auto_server: false }))
                 }}>
                 <Shield size={14} /> OpenVPN
               </button>
+              {(['socks5', 'http'] as const).map(type => (
+                <button key={type} type="button" aria-pressed={proxyType === type}
+                  className={proxyType === type ? 'btn-primary' : 'btn-secondary'}
+                  onClick={() => { setProxyType(type); setLocalError(''); setImportFeedback(null) }}>
+                  {type === 'socks5' ? 'SOCKS5' : 'HTTP CONNECT'}
+                </button>
+              ))}
             </div>
           </div>
 
+          {proxyType ? <section className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(['server', 'port', 'username', 'password'] as const).map(key => (
+                <label key={key} className="block">
+                  <span className="label">{{ server: 'Proxy host *', port: 'Port *', username: 'Username', password: 'Password' }[key]}</span>
+                  <input className="input" type={key === 'password' ? 'password' : 'text'}
+                    autoComplete={key === 'password' ? 'new-password' : 'off'}
+                    inputMode={key === 'port' ? 'numeric' : undefined}
+                    placeholder={key === 'server' ? 'proxy.example.org' : key === 'port' ? (proxyType === 'http' ? '8080' : '1080') : 'Optional'}
+                    value={proxy[key]} onChange={e => {
+                      const value = e.currentTarget.value
+                      setProxy(prev => ({ ...prev, [key]: value }))
+                      setLocalError('')
+                    }} />
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-slate-600">Use a trusted private link. Proxy credentials travel without encryption. The proxy must allow HTTPS to 1.1.1.1 for DNS.</p>
+          </section> : <>
           {/* Import file */}
           {!providerMode && <div>
             <label className="label" htmlFor={`${formId}-profile`}>Import VPN profile</label>
@@ -445,8 +491,10 @@ export default function ExitFormModal({
             {providerMode && <p className="text-xs text-slate-600 mt-1.5">The provider catalog supplies the server endpoint and port.</p>}
           </section>}
 
+          </>}
+
           {/* Configuration preview toggle */}
-          {form.protocol === 'wireguard' && <div>
+          {!proxyType && form.protocol === 'wireguard' && <div>
             <button
               type="button"
               className="btn-ghost text-xs"

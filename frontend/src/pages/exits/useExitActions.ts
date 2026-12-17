@@ -155,6 +155,11 @@ export function useExitActions(exits: Exit[]) {
   const copyMut = useMutation({
     mutationFn: async (exit: Exit) => {
       const config = await getExitConfig(exit.id)
+      if (config.protocol === 'socks5' || config.protocol === 'http') {
+        if (!config.proxy) throw new Error('Proxy configuration missing')
+        return createExit({ name: uniqueCopyName(exit.name), enabled: false, runtime: 'sing-box',
+          provider: 'custom', protocol: config.protocol, proxy: config.proxy })
+      }
       if (exit.provider !== 'custom' && (config.auto_server || exit.runtime === 'gluetun')) {
         const env = parseEnvYamlBlock(extractEnvironmentBlock(config.config_yaml))
         return createExit({
